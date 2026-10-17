@@ -1,63 +1,16 @@
-# Incident Response Runbook
+# Evidence and incident handling
 
-This runbook outlines the required immediate actions when the VaxDrive agent detects anomalous or malicious activity on the factory floor.
+This replaces earlier instructions that assumed working YARA, self-update and hardware integrations. Those capabilities are not established by the source audit. Follow the plant's approved incident and safety procedures; this tool does not authorize a reboot, network isolation, patch or process termination.
 
----
+| Event | Immediate handling | Interpretation and escalation |
+|---|---|---|
+| Result/definition/signature failure | Stop accepting the affected material; preserve original bytes, hash, source, timestamp and error in controlled storage | Could be corruption, wrong key, interrupted transfer or tampering. Escalate to the analyst/security owner; do not assert host compromise from this signal alone |
+| Suspected compromised media or exposed key | Suspend its use and enrollment; preserve evidence and affected artifact IDs | Security owner assesses exposure, rotates/revokes used keys and identifies affected scans/bundles. Do not auto-provision a substitute key |
+| Collector hang or unexpected traffic | Use approved stop procedure and notify the plant operator; record module/profile and observed impact | Do not rerun repeatedly on production equipment. Reproduce on a lab clone before release |
+| CVE/process/USB observation | Preserve evidence and source/advisory version; request analyst review | Name matches and historical USB entries do not prove malware or insider behavior. Validate applicability before assigning action |
+| Intelligence severity change | Record old/new source snapshots and reassessment outcome | A score change alone does not establish exploitation or justify emergency patching |
+| Failed import or database migration | Preserve source files and logs; stop destructive retries and use tested backup/recovery | Confirm whether transaction committed; never delete source evidence merely because an import was attempted |
 
-## Scenario 1: YARA Hit Detected
+Do not delete suspected tampered update files as an initial response. Do not open untrusted HTML/CSV artifacts in ordinary analyst applications until safe rendering/export controls are verified. Document custody and retention under site policy. Minimize personal/sensitive host data in incident notes and exclude credentials.
 
-**Trigger:** The Operator Console displays a YARA hit count greater than 0, or an alert log contains `CEF:0|...|YaraMatch`.
-**Symptoms:** The agent has found a known malware pattern (e.g., Industroyer2, Triton) in the active memory of a running process on the factory computer.
-**Immediate Actions:**
-- [ ] Do NOT reboot the computer or unplug the network cable immediately, as memory forensics may be lost.
-- [ ] Take a photo of the Operator Console showing the "last rule name".
-- [ ] Retrieve the latest HTML report from the `reports\` folder to identify the specific Process ID (PID) that was flagged.
-**Escalation:** Call the Level 3 Security Operations Center (SOC) immediately. Read them the rule name and PID. Stand by to physically isolate the machine if directed.
-
----
-
-## Scenario 2: Hardware Token Failure
-
-**Trigger:** The agent service repeatedly stops, or the Operator Console shows `[FATAL ERROR] Hardware token unavailable`.
-**Symptoms:** The cryptographic hardware token (Kingston/IronKey) was removed, damaged, or its PIN was locked due to too many failed attempts.
-**Immediate Actions:**
-- [ ] Verify the hardware token is firmly plugged into a working USB port.
-- [ ] Restart the `VaxDriveAgent` service in `services.msc`.
-- [ ] If the service immediately stops again, check the `logs\` folder for an HMAC audit entry citing token failure.
-**Escalation:** Do not attempt to format or guess the PIN of the hardware token. Return the token and the VaxDrive USB to the engineering team for a physical replacement.
-
----
-
-## Scenario 3: Update Tamper Detected
-
-**Trigger:** The `logs\` folder contains an entry reading: `[HMAC_AUDIT] | TamperAlert | Hash mismatch on file... Aborting update.`
-**Symptoms:** Someone or something altered the update files in the `updates\` folder. The file hashes no longer match the digitally signed manifest.
-**Immediate Actions:**
-- [ ] Delete all contents inside the `updates\` folder immediately.
-- [ ] Ensure the physical write-protect switch on the VaxDrive USB is currently set to ON (Read-Only).
-- [ ] Generate a fresh HTML report using the Operator Console `[R]` key to ensure the system is clean.
-**Escalation:** Provide the tamper audit log to the factory IT manager. A tampered update implies either a corrupted USB transfer or an active insider threat attempting to poison the agent.
-
----
-
-## Scenario 4: NVD Sync Anomaly
-
-**Trigger:** The HTML report highlights a CVE delta, or an alert is generated for an "Anomalous Shift".
-**Symptoms:** A vulnerability severity score for a discovered asset suddenly increased by more than 3.0 points overnight.
-**Immediate Actions:**
-- [ ] Open the HTML report and locate the "CVE Severity Deltas" table.
-- [ ] Identify the `CVE ID` and the specific factory asset (MAC/IP address) it impacts.
-- [ ] Check if the asset is currently in active production or undergoing maintenance.
-**Escalation:** Contact the plant engineering lead. Provide the CVE ID and the IP address. A jump of > 3.0 usually indicates a theoretical vulnerability was just weaponized in the wild, requiring emergency patching.
-
----
-
-## Scenario 5: Agent Fails Self-Integrity Check
-
-**Trigger:** The agent refuses to start entirely, logging `IntegrityCheckFailed` to the console or flat file.
-**Symptoms:** The core `VaxAgent.exe` binary no longer matches its own digital signature. The file has been corrupted or maliciously modified by a virus on the factory computer.
-**Immediate Actions:**
-- [ ] Unplug the VaxDrive USB immediately.
-- [ ] Assume the factory computer is compromised by a self-replicating virus (like Stuxnet).
-- [ ] Do not plug the VaxDrive USB into any other computer on the network.
-**Escalation:** Call the SOC and declare a potential host compromise. The engineering team must physically wipe and re-image the VaxDrive USB from a secure, clean terminal.
+Recovery requires a known authenticated release, reviewed keys/enrollment, a tested data restore and the responsible owner's approval. Record what was restored and which historical evidence remains trustworthy or uncertain. A successful rerun cannot establish that a host is malware-free.

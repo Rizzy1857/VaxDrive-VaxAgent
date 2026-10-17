@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Security;
+using System.Security.Cryptography;
 #if NET8_0
 using System.Text.Json;
 #endif
@@ -15,24 +16,48 @@ public sealed class VaxFileWriter
     {
 #if NET8_0
         byte[] json = JsonSerializer.SerializeToUtf8Bytes(result);
-        byte[] encrypted = VaxEncryptor.Encrypt(json, encKey, hmacKey);
-
-        string folderName = result.Timestamp.ToString("yyyy-MM-dd");
-        string filename = $"{result.Timestamp:yyyyMMddTHHmmssZ}_{result.DeviceFingerprint}.vax";
-        string targetDir = Path.Combine(resultsDirPath, folderName);
-        Directory.CreateDirectory(targetDir);
-        string fullPath = Path.Combine(targetDir, filename);
-        
-        // Convert to absolute paths to prevent path traversal tricks
-        string absResultDir = Path.GetFullPath(resultsDirPath);
-        string absFullPath = Path.GetFullPath(fullPath);
-
-        if (!absFullPath.StartsWith(absResultDir, StringComparison.OrdinalIgnoreCase))
+        byte[]? encrypted = null;
+        string? temporaryPath = null;
+        try
         {
-            throw new SecurityException("Output path must be on drive — host write blocked.");
-        }
+            encrypted = VaxEncryptor.Encrypt(json, encKey, hmacKey);
 
-        File.WriteAllBytes(absFullPath, encrypted);
+            string folderName = result.Timestamp.ToString("yyyy-MM-dd");
+            string filename = $"{result.Timestamp:yyyyMMddTHHmmssZ}_{result.DeviceFingerprint}_{result.ScanId}.vax";
+            string targetDir = Path.Combine(resultsDirPath, folderName);
+            Directory.CreateDirectory(targetDir);
+            string fullPath = Path.Combine(targetDir, filename);
+        
+            string absResultDir = Path.GetFullPath(resultsDirPath)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string absFullPath = Path.GetFullPath(fullPath);
+            string allowedPrefix = absResultDir + Path.DirectorySeparatorChar;
+
+            if (!absFullPath.StartsWith(allowedPrefix, StringComparison.OrdinalIgnoreCase))
+                throw new SecurityException("Output path must be inside the configured results directory.");
+            if (File.Exists(absFullPath))
+                throw new IOException("A result with the same scan identity already exists.");
+
+            temporaryPath = Path.Combine(targetDir, "." + Guid.NewGuid().ToString("N") + ".vax.tmp");
+            using (var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 64 * 1024, FileOptions.WriteThrough))
+            {
+                stream.Write(encrypted, 0, encrypted.Length);
+                stream.Flush(flushToDisk: true);
+            }
+            File.Move(temporaryPath, absFullPath);
+            temporaryPath = null;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(json);
+            if (encrypted != null) CryptographicOperations.ZeroMemory(encrypted);
+            if (temporaryPath != null)
+            {
+                try { File.Delete(temporaryPath); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
 #else
         // TODO: Net35 implementation requires alternative JSON serializer
 #endif

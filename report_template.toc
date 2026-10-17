@@ -1,0 +1,50 @@
+\contentsline {subsection}{\numberline {1.1}INTRODUCTION ABOUT THE INTERNSHIP:}{6}{subsection.1.1}%
+\contentsline {subsection}{\numberline {1.2}SCOPE OF THE INTERNSHIP:}{6}{subsection.1.2}%
+\contentsline {subsection}{\numberline {1.3}IMPORTANCE OF INTERNSHIP:}{7}{subsection.1.3}%
+\contentsline {subsection}{\numberline {1.4}IMPORTANCE OF INTERNSHIP PROJECT:}{7}{subsection.1.4}%
+\contentsline {subsection}{\numberline {1.5}COMPANY PROFILE:}{13}{subsection.1.5}%
+\contentsline {subsection}{\numberline {1.6}ORGANISATION STRUCTURE:}{14}{subsection.1.6}%
+\contentsline {subsection}{\numberline {1.7}PRODUCTS AND SERVICES OFFERED:}{14}{subsection.1.7}%
+\contentsline {subsection}{\numberline {3.1}CORE PHILOSOPHY:}{16}{subsection.3.1}%
+\contentsline {subsection}{\numberline {3.2}SYSTEM ARCHITECTURE:}{16}{subsection.3.2}%
+\contentsline {subsubsection}{\numberline {3.2.1}Node A: Hardware Path (ATtiny85 HID Emulator)}{16}{subsubsection.3.2.1}%
+\contentsline {subsubsection}{\numberline {3.2.2}Node B: VaxAgent (C\# Console Daemon)}{16}{subsubsection.3.2.2}%
+\contentsline {subsubsection}{\numberline {3.2.3}Node C: VaxDock (C\# WPF Analyst Workstation)}{17}{subsubsection.3.2.3}%
+\contentsline {subsection}{\numberline {3.3}SECURITY BOUNDARIES AND HARDENING:}{17}{subsection.3.3}%
+\contentsline {subsection}{\numberline {3.4}CHALLENGES ENCOUNTERED:}{17}{subsection.3.4}%
+\contentsline {subsection}{\numberline {4.1}GATHERING ADDITIONAL INFORMATION:}{19}{subsection.4.1}%
+\contentsline {subsection}{\numberline {4.2}FILLING IN AND MAPPING HARDWARE CAPABILITIES:}{19}{subsection.4.2}%
+\contentsline {subsection}{\numberline {4.3}ANALYSING AND VALIDATING SOFTWARE CAPABILITIES:}{19}{subsection.4.3}%
+\contentsline {subsection}{\numberline {4.4}DOCUMENTING FINDINGS AND RECOMMENDATIONS:}{20}{subsection.4.4}%
+\contentsline {subsection}{\numberline {5.1}Skills and Knowledge Gained}{21}{subsection.5.1}%
+\contentsline {subsection}{\numberline {5.2}Soft Skills Gained}{21}{subsection.5.2}%
+\contentsline {subsection}{\numberline {5.3}Industrial Knowledge Gained}{22}{subsection.5.3}%
+\contentsline {subsection}{\numberline {6.1}Program Setup and Compilation}{23}{subsection.6.1}%
+\contentsline {subsection}{\numberline {6.2}Field Deployment (Execution)}{23}{subsection.6.2}%
+\contentsline {subsection}{\numberline {6.3}Incident Response Runbook}{23}{subsection.6.3}%
+\contentsline {subsection}{\numberline {8.1}Internship Schedule}{27}{subsection.8.1}%
+\contentsline {section}{\numberline {A}VaxDrive Developer Onboarding}{29}{appendix.A}%
+\contentsline {subsection}{\numberline {A.1}1. Core Philosophy}{29}{subsection.A.1}%
+\contentsline {subsection}{\numberline {A.2}2. System Architecture}{29}{subsection.A.2}%
+\contentsline {subsubsection}{\numberline {A.2.1}Node A: Hardware Path (ATtiny85 Emulator)}{29}{subsubsection.A.2.1}%
+\contentsline {subsubsection}{\numberline {A.2.2}Node B: VaxAgent (C\# Console Payload)}{29}{subsubsection.A.2.2}%
+\contentsline {subsubsection}{\numberline {A.2.3}Node C: VaxDock (C\# WPF Analyzer)}{30}{subsubsection.A.2.3}%
+\contentsline {subsection}{\numberline {A.3}3. Directory Layout}{30}{subsection.A.3}%
+\contentsline {subsection}{\numberline {A.4}4. Critical Reading}{30}{subsection.A.4}%
+\contentsline {section}{\numberline {B}Hardware Requirements}{30}{appendix.B}%
+\contentsline {subsection}{\numberline {B.1}Development Requirements}{30}{subsection.B.1}%
+\contentsline {subsection}{\numberline {B.2}Target Scanned Machine (HMI / Engineering Station)}{31}{subsection.B.2}%
+\contentsline {subsection}{\numberline {B.3}Production Recommendations}{31}{subsection.B.3}%
+\contentsline {subsection}{\numberline {B.4}Future Hardware Enhancements}{31}{subsection.B.4}%
+\contentsline {section}{\numberline {C}Incident Response Runbook}{31}{appendix.C}%
+\contentsline {subsection}{\numberline {C.1}Scenario 1: YARA Hit Detected}{31}{subsection.C.1}%
+\contentsline {subsection}{\numberline {C.2}Scenario 2: Hardware Token Failure}{32}{subsection.C.2}%
+\contentsline {subsection}{\numberline {C.3}Scenario 3: Update Tamper Detected}{32}{subsection.C.3}%
+\contentsline {subsection}{\numberline {C.4}Scenario 4: NVD Sync Anomaly}{32}{subsection.C.4}%
+\contentsline {subsection}{\numberline {C.5}Scenario 5: Agent Fails Self-Integrity Check}{33}{subsection.C.5}%
+\contentsline {section}{\numberline {D}VaxDrive OT Agent - Hardening Checklist}{33}{appendix.D}%
+\contentsline {subsection}{\numberline {D.1}Section 1: SecureString Audit}{33}{subsection.D.1}%
+\contentsline {subsection}{\numberline {D.2}Section 2: P/Invoke Surface}{34}{subsection.D.2}%
+\contentsline {subsection}{\numberline {D.3}Section 3: SQL Parameterization}{34}{subsection.D.3}%
+\contentsline {subsection}{\numberline {D.4}Section 4: Crypto Primitives}{35}{subsection.D.4}%
+\contentsline {subsection}{\numberline {D.5}Section 5: Attack Surface}{36}{subsection.D.5}%

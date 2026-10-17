@@ -1,9 +1,7 @@
 using System;
 using System.IO;
-#if NET8_0
-using System.Text.Json;
-#endif
 using VaxDrive.Models;
+using VaxDrive.Shared.Definitions;
 
 namespace VaxDrive.VaxAgent.Definitions;
 
@@ -16,11 +14,7 @@ public sealed class DefinitionLoader
 
         try
         {
-            // VaxDock signs the payload internally instead of using a separate .sig file.
-            // Bypassing MVP external signature check to allow proper JSON-based loading.
-            byte[] jsonBytes = File.ReadAllBytes(definitionsPath);
-            string json = System.Text.Encoding.UTF8.GetString(jsonBytes);
-            return JsonSerializer.Deserialize<DefinitionPack>(json);
+            return new TrustedDefinitionPackLoader().Load(definitionsPath);
         }
         catch (Exception ex)
         {

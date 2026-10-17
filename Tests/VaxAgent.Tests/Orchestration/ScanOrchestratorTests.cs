@@ -1,56 +1,75 @@
 using System;
-using System.Collections.Generic;
 using System.Threading;
-using Xunit;
 using VaxDrive.Models;
 using VaxDrive.VaxAgent.Checks;
+using Xunit;
 
 namespace VaxDrive.VaxAgent.Tests.Orchestration;
 
-public class ScanOrchestratorTests
+public sealed class ScanOrchestratorTests
 {
-    private class BlockingCheck : ICheck
+    private sealed class LateMutationCheck : ICheck
     {
-        public string Name => "BlockingCheck";
+        public string Name => "LateMutationCheck";
 
         public CheckResult Run(ScanContext context, CancellationToken ct)
         {
-            // Simulate a hang that ignores cancellation
-            Thread.Sleep(95000); // Exceeds 90s budget
+            Thread.Sleep(400);
+            context.Result.Findings.Add(new Finding { Component = "must-not-escape" });
             return CheckResult.Ok();
         }
     }
 
-    private class FastCheck : ICheck
+    private sealed class FastCheck : ICheck
     {
         public string Name => "FastCheck";
 
         public CheckResult Run(ScanContext context, CancellationToken ct)
         {
-            context.Result.Findings.Add(new Finding { Component = "FastModuleExecuted" });
+            context.Result.Findings.Add(new Finding { Component = "committed" });
             return CheckResult.Ok();
         }
     }
 
-    [Fact]
-    public void RunAll_ModuleExceedsBudget_KillsModuleAndContinues()
+    private sealed class FailedMutationCheck : ICheck
     {
-        // To avoid waiting 90s in a unit test, we'll use reflection to inject a smaller budget for the test.
-        // Wait, the budget is hardcoded to TimeSpan.FromSeconds(90).
-        // Let's use reflection to set _budget to 2 seconds.
-        var orchestrator = new ScanOrchestrator(new ICheck[] { new BlockingCheck(), new FastCheck() });
-        var budgetField = typeof(ScanOrchestrator).GetField("_budget", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-        Assert.NotNull(budgetField);
-        budgetField.SetValue(orchestrator, TimeSpan.FromSeconds(2));
+        public string Name => "FailedMutationCheck";
 
+        public CheckResult Run(ScanContext context, CancellationToken ct)
+        {
+            context.Result.Findings.Add(new Finding { Component = "partial" });
+            return CheckResult.Failed("fixture failure");
+        }
+    }
+
+    [Fact]
+    public void RunAll_TimedOutCheckCannotMutateSealedResult()
+    {
         var context = new ScanContext();
-        
-        var result = orchestrator.RunAll(context);
+        var orchestrator = new ScanOrchestrator(new ICheck[] { new LateMutationCheck(), new FastCheck() }, TimeSpan.FromMilliseconds(50));
 
-        Assert.True(result.CheckErrors.ContainsKey("BlockingCheck"));
-        Assert.Equal("Scan aborted: exceeded 90 second budget.", result.CheckErrors["BlockingCheck"]);
-        
-        // Ensure the next module ran
-        Assert.Contains(result.Findings, f => f.Component == "FastModuleExecuted");
+        ScanResult result = orchestrator.RunAll(context);
+        Thread.Sleep(450);
+
+        Assert.DoesNotContain(result.Findings, f => f.Component == "must-not-escape");
+        Assert.DoesNotContain(result.Findings, f => f.Component == "committed");
+        Assert.Equal("timed_out", result.ModuleOutcomes[0].Status);
+        Assert.Equal("not_run", result.ModuleOutcomes[1].Status);
+        Assert.Equal("0%", result.ScanCompleteness);
+    }
+
+    [Fact]
+    public void RunAll_FailedCheckDiscardsPartialStateAndContinues()
+    {
+        var context = new ScanContext();
+        var orchestrator = new ScanOrchestrator(new ICheck[] { new FailedMutationCheck(), new FastCheck() }, TimeSpan.FromSeconds(2));
+
+        ScanResult result = orchestrator.RunAll(context);
+
+        Assert.DoesNotContain(result.Findings, f => f.Component == "partial");
+        Assert.Contains(result.Findings, f => f.Component == "committed");
+        Assert.Equal("failed", result.ModuleOutcomes[0].Status);
+        Assert.Equal("succeeded", result.ModuleOutcomes[1].Status);
+        Assert.Equal("50%", result.ScanCompleteness);
     }
 }

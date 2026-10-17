@@ -92,8 +92,8 @@ public partial class Dashboard : Window
         {
             var syncService = new Services.NvdSyncService();
             await syncService.SyncDefinitionsAsync(apiKey, progress);
-            SyncStatusText.Text = "Sync Complete!";
-            MessageBox.Show("NVD Definitions successfully synced and signed.", "Sync Complete", MessageBoxButton.OK, MessageBoxImage.Information);
+            SyncStatusText.Text = "Candidate downloaded";
+            MessageBox.Show("NVD records were saved as an untrusted review candidate. They cannot be published to a drive until they are reviewed and signed by the definition publisher.", "Candidate Ready", MessageBoxButton.OK, MessageBoxImage.Information);
         }
 #pragma warning disable CA1031
         catch (Exception ex)
@@ -128,14 +128,30 @@ public partial class Dashboard : Window
         }
 
         string localCacheDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VaxDock", "definitions");
+        if (!System.IO.Directory.Exists(localCacheDir))
+        {
+            MessageBox.Show("No trusted definition packs are available.", "Cache Empty", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
         var latestPack = new System.IO.DirectoryInfo(localCacheDir)
-                            .GetFiles("*.json")
+                            .GetFiles("definitions_*.json")
                             .OrderByDescending(f => f.LastWriteTime)
                             .FirstOrDefault();
 
         if (latestPack == null)
         {
-            MessageBox.Show("No definition packs found in local cache. Please sync NVD first.", "Cache Empty", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show("No signed definition packs are available. NVD candidates require review and publisher signing before release.", "No Trusted Pack", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        try
+        {
+            _ = new Services.DefinitionLoader().LoadAndValidate(latestPack.FullName);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"The selected definition pack is not trusted: {ex.Message}", "Publication Blocked", MessageBoxButton.OK, MessageBoxImage.Error);
             return;
         }
 
@@ -147,6 +163,7 @@ public partial class Dashboard : Window
 
         string targetFile = System.IO.Path.Combine(targetDir, "definitions.json");
         System.IO.File.Copy(latestPack.FullName, targetFile, overwrite: true);
+        System.IO.File.Copy(latestPack.FullName + ".sig.json", targetFile + ".sig.json", overwrite: true);
 
         MessageBox.Show($"Successfully prepared drive!\nCopied: {latestPack.Name}", "Prepare Drive Complete", MessageBoxButton.OK, MessageBoxImage.Information);
     }

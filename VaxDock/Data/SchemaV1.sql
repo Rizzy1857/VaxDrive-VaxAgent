@@ -15,7 +15,11 @@ CREATE TABLE IF NOT EXISTS Scans (
     Quarantined     INTEGER DEFAULT 0,
     IngestedAt      TEXT NOT NULL,
     Completeness    TEXT,
-    DefinitionsPackGenerated TEXT
+    DefinitionsPackGenerated TEXT,
+    EvidenceSchemaVersion INTEGER NOT NULL DEFAULT 0,
+    EnvelopeTrust   TEXT NOT NULL DEFAULT 'legacy-unknown',
+    SourceContentHash TEXT,
+    SourceFilename  TEXT
 );
 
 CREATE TABLE IF NOT EXISTS Findings (

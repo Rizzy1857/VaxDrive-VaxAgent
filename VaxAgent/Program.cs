@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Reflection;
 using VaxDrive.Models;
 using VaxDrive.VaxAgent.Checks;
 using VaxDrive.VaxAgent.Crypto;
@@ -10,7 +11,7 @@ namespace VaxDrive.VaxAgent;
 
 public static class Program
 {
-    public static void Main(string[] args)
+    public static int Run(string[] args)
     {
         VaxDrive.VaxAgent.Diagnostics.CrashLogger.Initialize();
         try
@@ -32,7 +33,7 @@ public static class Program
             DefinitionPack? pack = loader.Load(defsPath);
             if (pack == null)
             {
-                Console.WriteLine("[!] Definition verification failed. Skipping CVE matching, but continuing inventory collection.");
+                Console.WriteLine("[!] Definitions are unavailable. Inventory will continue, but vulnerability assessment will be marked incomplete.");
             }
 
             // 3. Initialize Context
@@ -41,9 +42,11 @@ public static class Program
                 DefinitionsPath = defsPath,
                 ResultsPath = resultsPath
             };
+            context.Result.CollectorVersion = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "unknown";
 
             if (pack != null)
             {
+                context.Result.DefinitionsPackVersion = pack.PackVersion;
                 context.Result.DefinitionsPackGenerated = pack.Generated;
             }
 
@@ -58,8 +61,7 @@ public static class Program
                 new OpenPortsCheck(),
                 new UsbHistoryCheck(),
                 new RogueProcessCheck(pack),
-                new CveMatchCheck(pack),
-                new PlcBannerCheck()
+                new CveMatchCheck(pack)
             };
 
             // 5. Run Orchestrator
@@ -74,23 +76,33 @@ public static class Program
             var writer = new VaxFileWriter();
             writer.Write(result, resultsPath, aesKey, hmacKey);
 
-            Console.WriteLine($"[+] Scan complete. Payload encrypted and signed.");
+            Console.WriteLine("[+] Scan complete. Legacy VAX1 payload encrypted and authenticated.");
+            return 0;
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"[!] CRITICAL FAILURE: {ex.Message}");
-            // Return non-zero exit code so any calling script knows it failed
-            Environment.ExitCode = 1;
+            Console.Error.WriteLine($"[!] CRITICAL FAILURE: {ex.Message}");
+            return 1;
         }
     }
-    // Main entry point for the VaxAgent console application. Ties all phases together.
-    // Returns void (sets Environment.ExitCode on failure).
 
     internal static string GetDrivePath(string[] args)
     {
-        if (args.Length > 0 && Directory.Exists(args[0]))
+        if (args.Length > 1)
         {
-            return args[0];
+            throw new ArgumentException("The scan accepts at most one drive-root argument.");
+        }
+
+        if (args.Length == 1)
+        {
+            string requestedPath = Path.GetFullPath(args[0]);
+            if (!Directory.Exists(requestedPath))
+            {
+                throw new DirectoryNotFoundException($"Drive root does not exist: {requestedPath}");
+            }
+
+            RejectSystemDirectory(requestedPath);
+            return NormalizeDirectoryPath(requestedPath);
         }
 
         string path = null;
@@ -132,14 +144,33 @@ public static class Program
             }
         }
 
-        if (path != null && path.IndexOf("System32", StringComparison.OrdinalIgnoreCase) >= 0)
-        {
-            throw new InvalidOperationException("Fatal: Drive path resolved to System32. Execution context is invalid.");
-        }
+        if (path != null) RejectSystemDirectory(path);
 
         Console.WriteLine($"[HMAC_AUDIT] {DateTime.UtcNow:O} | Program | Drive path resolved via {source}");
         return path ?? AppDomain.CurrentDomain.BaseDirectory;
     }
-    // Determines the root path of the VaxDrive from arguments or execution context.
-    // Returns a string representing the drive root path.
+
+    private static void RejectSystemDirectory(string path)
+    {
+        string normalized = NormalizeDirectoryPath(path);
+        string systemDirectory = NormalizeDirectoryPath(Environment.SystemDirectory);
+
+        if (normalized.Equals(systemDirectory, StringComparison.OrdinalIgnoreCase) ||
+            normalized.StartsWith(systemDirectory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("Fatal: drive root resolved inside the Windows system directory.");
+        }
+    }
+
+    private static string NormalizeDirectoryPath(string path)
+    {
+        string fullPath = Path.GetFullPath(path);
+        string? root = Path.GetPathRoot(fullPath);
+        if (!string.IsNullOrEmpty(root) && fullPath.Equals(root, StringComparison.OrdinalIgnoreCase))
+        {
+            return root;
+        }
+
+        return fullPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+    }
 }

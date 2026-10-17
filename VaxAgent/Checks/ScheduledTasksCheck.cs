@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.Threading;
 using System.IO;
 using VaxDrive.Models;
@@ -15,24 +14,7 @@ public sealed class ScheduledTasksCheck : ICheck
     {
         try
         {
-            var startInfo = new ProcessStartInfo
-            {
-                FileName = "schtasks.exe",
-                Arguments = "/query /fo CSV /v",
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                CreateNoWindow = true
-            };
-
-            using Process? process = Process.Start(startInfo);
-            if (process == null)
-            {
-                return CheckResult.Failed("schtasks.exe failed to start.");
-            }
-
-            using StreamReader reader = process.StandardOutput;
-            string output = reader.ReadToEnd();
-            process.WaitForExit();
+            string output = TrustedSystemProcess.Run("schtasks.exe", "/query /fo CSV /v", ct);
 
             using StringReader stringReader = new StringReader(output);
             
@@ -73,6 +55,10 @@ public sealed class ScheduledTasksCheck : ICheck
             }
 
             return CheckResult.Ok();
+        }
+        catch (OperationCanceledException)
+        {
+            return CheckResult.Failed("Scheduled-task collection was cancelled.");
         }
         catch (Exception ex)
         {

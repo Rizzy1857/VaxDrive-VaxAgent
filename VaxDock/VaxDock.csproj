@@ -8,8 +8,14 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="VaxDock.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Compile Include="..\Models\**\*.cs" Link="Models\%(RecursiveDir)%(Filename)%(Extension)" />
-    <Compile Include="..\VaxAgent\Crypto\**\*.cs" Link="Crypto\Shared\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="..\Shared\Definitions\**\*.cs" Link="Shared\Definitions\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="..\VaxAgent\Crypto\HardwareTokenProvider.cs" Link="Crypto\Shared\HardwareTokenProvider.cs" />
+    <Compile Include="..\VaxAgent\Crypto\KeyDerivation.cs" Link="Crypto\Shared\KeyDerivation.cs" />
     <EmbeddedResource Include="Data\SchemaV1.sql" />
   </ItemGroup>
 

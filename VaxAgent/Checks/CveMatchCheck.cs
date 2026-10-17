@@ -22,7 +22,7 @@ public sealed class CveMatchCheck : ICheck
     {
         if (_pack == null || _pack.SoftwareCveRules.Count == 0)
         {
-            return CheckResult.Ok();
+            return CheckResult.Failed("Vulnerability assessment unavailable: no validated definition rules were loaded.");
         }
 
         try

@@ -1,0 +1,1315 @@
+\documentclass[12pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{mathptmx}    % Replicates TimesNewRomanPSMT
+\usepackage{helvet}      % Replicates ArialMT
+\usepackage{courier}     % Replicates CourierNewPSMT
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage[colorlinks=true, linkcolor=blue, urlcolor=blue, citecolor=blue]{hyperref}
+\usepackage{geometry}
+\usepackage{tabularx}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{calc}
+\providecommand{\tightlist}{%
+  \setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\newcounter{none}
+\usepackage{enumitem}
+\usepackage{parskip}
+\usepackage{setspace}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{array}
+\usepackage{caption}
+\usepackage{wrapfig}
+\usepackage{float}
+
+\setstretch{1.15}
+
+\geometry{
+    a4paper,
+    top=25mm,
+    bottom=25mm,
+    left=30mm,
+    right=25mm,
+}
+
+% Chapter heading style
+\titleformat{\section}[block]
+  {\centering\large\bfseries}
+  {}
+  {0pt}
+  {}
+
+\titleformat{\subsection}[hang]
+  {\bfseries\normalsize}
+  {\thesubsection}
+  {1em}
+  {}
+
+\titleformat{\subsubsection}[hang]
+  {\bfseries\normalsize}
+  {\thesubsubsection}
+  {1em}
+  {}
+
+% Page numbering style
+\pagestyle{plain}
+
+\begin{document}
+
+% ============================================================
+% COVER PAGE — matches Sample Report exactly
+% ============================================================
+\begin{titlepage}
+\begin{center}
+
+\vspace*{1cm}
+
+{\Large\bfseries TOYOTA KIRLOSKAR AUTO PARTS PVT. LTD}\\[0.3cm]
+{\normalsize Bidadi, Bangalore, Karnataka}
+
+\vspace{1.5cm}
+
+{\Large\bfseries INTERNSHIP PROJECT REPORT}
+
+\vspace{0.8cm}
+
+{\normalsize On}
+
+\vspace{0.8cm}
+
+{\large\bfseries Development of VaxDrive-VaxAgent: An Air-Gapped\\
+Endpoint Security Scanning System}
+
+\vspace{1.5cm}
+
+{\normalsize by}\\[0.4cm]
+{\large\bfseries Hrisheekesh PV}\\[0.3cm]
+{\normalsize B.Tech in Cyber Security}\\[0.2cm]
+{\normalsize Jyothi Engineering College, Cheruthuruthy, Kerala.}
+
+\vspace{1.5cm}
+
+{\normalsize\bfseries Internship period: 1st June 2026 to 26th June 2026}
+
+\vspace{1.5cm}
+
+{\normalsize\bfseries GUIDED BY}\\[0.4cm]
+{\normalsize\bfseries Mr. Arun Kumar R}\\[0.2cm]
+{\normalsize \{Supervisor Title\}, Cyber Security Department, TKAP}
+
+\end{center}
+\end{titlepage}
+
+% ============================================================
+% CERTIFICATE
+% ============================================================
+\newpage
+\begin{center}
+{\large\bfseries CERTIFICATE}
+\end{center}
+
+\vspace{0.5cm}
+
+This is to certify that the ``Internship report'' submitted by Hrisheekesh PV is work done by him and submitted during the duration period 1st June 2026 to 26th June 2026, in fulfilment of the requirements for the certificate, at TOYOTA KIRLOSKAR AUTO PARTS Pvt Ltd.
+
+\vspace{2cm}
+\noindent
+Cyber Security Department, Manager, TKAP,\\
+Mr. Prakash H D
+
+\vspace{1cm}
+\noindent
+Internship Supervisor, TKAP,\\
+Mr. Arun Kumar R
+
+% ============================================================
+% ACKNOWLEDGEMENT
+% ============================================================
+\newpage
+\begin{center}
+{\large\bfseries ACKNOWLEDGEMENT}
+\end{center}
+
+\vspace{0.5cm}
+
+Firstly, I would like to thank Prakash H D Sir, Cyber Security Department, Manager, of TOYOTA KIRLOSKAR AUTO PARTS LIMITED, BIDADI, for giving me the opportunity to do an internship within the organisation. I also would like to thank Arun Kumar R Sir, Cyber Security Department, Supervisor and Mentor of our internship project for their constructive feedback throughout my internship and for all the valuable insights I was able to incorporate from them. I also would like to thank all the other members of the Cyber Security and Engineering departments, TKAP, that worked along with me, with their patience and openness they created an enjoyable working environment.
+
+It is indeed with a great sense of pleasure and immense sense of gratitude that I acknowledge the help of these individuals. I am extremely grateful to my department staff members and friends who have helped me in the successful completion of this internship.
+
+\vspace{1.5cm}
+\noindent
+Hrisheekesh PV \\
+IU035
+% ============================================================
+% ABSTRACT
+% ============================================================
+\newpage
+\begin{center}
+{\large\bfseries ABSTRACT}
+\end{center}
+
+\vspace{0.5cm}
+
+\textbf{Industry Information:}\\
+The Operational Technology (OT) and Industrial Control Systems (ICS) security industry is a critical segment tasked with protecting the physical machinery that runs modern infrastructure. Unlike standard IT systems, factory floor computers and PLCs are often decades old, cannot be taken offline for patching, and are exposed to increasingly sophisticated targeted malware such as Industroyer2 and Triton. Securing these assets demands specialized tools that cause absolutely zero disruption to production.
+
+\textbf{The VaxDrive Ecosystem:}\\
+This internship report details the design, development, and implementation of the VaxDrive-VaxAgent application. VaxDrive is an air-gapped security scanning system designed for factory endpoints. The system requires zero installation and runs entirely from a hardware-encrypted USB volume, bypassing traditional HMI restrictions. The architecture is split into three interconnected nodes, utilizing C\# and Windows Presentation Foundation (WPF) to manage vulnerability matching, passive network topology mapping, and active Yara-based memory scanning.
+
+\textbf{A Balancing Act:}\\
+Powertrain manufacturers like TKAP must balance high-throughput production with rigorous cybersecurity. VaxDrive achieves this by combining hardware-derived cryptographic keys, memory zeroization, SQLite WAL mode, and HMAC-signed exports — providing analysts with secure, offline visibility into otherwise impenetrable factory-floor environments without ever touching the host's own storage.
+
+% ============================================================
+% TABLE OF CONTENTS
+% ============================================================
+\newpage
+\begin{center}
+{\large\bfseries CONTENTS}
+\end{center}
+
+\vspace{0.3cm}
+
+\tableofcontents
+
+% ============================================================
+% CHAPTER 1: INTRODUCTION
+% ============================================================
+\newpage
+\begin{center}
+{\large\bfseries CHAPTER 1}\\[0.2cm]
+{\large\bfseries INTRODUCTION}
+\end{center}
+
+\vspace{0.5cm}
+
+\setcounter{section}{1}
+\setcounter{subsection}{0}
+
+\subsection{INTRODUCTION ABOUT THE INTERNSHIP:}
+
+An internship serves as an educational opportunity where individuals receive training within an organisation for a specific duration. It provides a solid foundation for students to advance their careers, equipping them with relevant skills and knowledge. Internships also instil discipline in adhering to organisational norms, including professional conduct, interpersonal communication, and mutual respect among colleagues.
+
+Through organisational study during internships, participants gain insights into the overall functioning of the organisation. This comprehensive learning process allows them to understand the operations of different departments and their interrelationships.
+
+Interns observe and learn about individual behaviours, work processes, and the roles of employees within the organisation. The internship report summarizes the organisational study, detailing the functions of various divisions, the implementation of control activities, and the coordination among employees within their respective departments.
+
+\textbf{NEED FOR THIS STUDY}\\
+The importance of conducting an organisation study lies in its ability to provide comprehensive insights into the hierarchy, strengths, weaknesses, opportunities, and threats within the organisation. It offers a thorough understanding of the organisation's products, processes, employees, and working conditions. This knowledge enhances understanding of various aspects such as workflow policies, conditions, and the organisation's security culture.
+
+\textbf{MY INTERNSHIP AT TKAP}
+
+\subsection{SCOPE OF THE INTERNSHIP:}
+\begin{itemize}
+    \item Develop and maintain the \textbf{VaxDrive-VaxAgent payload}, dual-targeted for both modern (.NET 8.0) and legacy (.NET 3.5 for Windows XP/7) platforms.
+    \item Implement UI components within VaxDock, including the Dashboard, DeviceDetail, and RemediationCardView to allow analysts to review findings securely.
+    \item Establish a secure hardware token integration path to derive cryptographic keys directly from physical hardware (Kingston/IronKey HSM) bypassing disk storage entirely.
+    \item Implement incremental NVD (National Vulnerability Database) caching and compute severity deltas for discovered assets using the \texttt{NvdPaginationEngine}.
+    \item Develop the \texttt{YaraScanner} module to read running process memory in 4MB chunks and match OT-specific malware signatures without triggering host defenses.
+    \item Ensure every generated report and output file is signed with an HMAC-SHA256 signature to prevent stealth tampering.
+\end{itemize}
+
+\subsection{IMPORTANCE OF INTERNSHIP:}
+
+\textbf{Practical Application of Academic Knowledge:}\\
+The internship gave me a chance to apply theoretical knowledge from my Cyber Security curriculum to real-world engineering scenarios. Designing an air-gapped system helped me better understand cryptographic primitives, memory management, and secure software development lifecycles.
+
+\textbf{Hands-on Experience in Security Engineering:}\\
+Working with OT security tools gave me direct experience in threat modeling, memory scanning (YARA), and passive network analysis (PCAP). This experience highlighted the stark differences between IT and OT security paradigms.
+
+\textbf{Enhancement of Technical Skills:}\\
+Working with the C\# / .NET ecosystem, Windows Presentation Foundation (WPF), and raw SQLite integration improved my programming skills. I learned how to manage application lifetimes, bypass disabled AutoRun features via HID emulation, and optimize memory performance for constrained environments.
+
+\textbf{Exposure to Corporate Culture and Practices:}\\
+Working closely with the engineering team at TKAP taught me about software development workflows, secure code reviews, and incident response protocols in a manufacturing context.
+
+\subsection{IMPORTANCE OF INTERNSHIP PROJECT:}
+From an academic perspective, this project provided hands-on exposure to areas rarely covered in coursework: P/Invoke interop, unmanaged memory management, PCAP-level network analysis, hardware firmware flashing, and cryptographic key lifecycle management.
+
+% ============================================================
+% CHAPTER 2: DESCRIPTION OF THE ORGANISATION (verbatim from Sample Report)
+% ============================================================
+\newpage
+\begin{center}
+{\large\bfseries CHAPTER 2}\\[0.2cm]
+{\large\bfseries INDUSTRY, COMPANY AND DEPARTMENT PROFILE}
+\end{center}
+
+\vspace{0.5cm}
+
+\textbf{Industry Profile}\\
+The car automobile industry, often simply referred to as the ``car industry,'' specifically focuses
+on the design, production, marketing, and distribution of passenger cars. Passenger cars are
+vehicles designed primarily for the transportation of individuals and their personal belongings.
+This segment of the larger automobile industry is a cornerstone of modern transportation and
+has a profound impact on global economies, societies, and cultures.
+
+\textbf{Key Aspects of the Car Automobile Industry:}
+
+\textbf{Types of Vehicles:} The car industry encompasses a wide range of vehicles, from compact cars
+to sedans, SUVs, crossovers, luxury cars, sports cars, and more. Each type of vehicle is
+designed to cater to specific consumer preferences and needs.
+
+\textbf{Design and Innovation:} Car manufacturers continually innovate in terms of vehicle design,
+aesthetics, interior features, and technology integration. Advancements include safety features,
+infotainment systems, driver assistance technologies, and more.
+
+\textbf{Manufacturing:} Car manufacturing involves complex processes of assembling various
+components, such as engines, transmissions, chassis, electrical systems, and body panels, into
+a complete vehicle.
+
+\textbf{Global Presence:} Major car manufacturers have a global reach, with production facilities,
+research and development centers, and sales networks established in various countries to serve
+diverse markets.
+
+\textbf{Consumer Trends:} Consumer preferences play a pivotal role in shaping the car industry.
+Trends include the demand for fuel-efficient vehicles, electric and hybrid cars, connectivity
+features, and increased focus on safety.
+
+\textbf{Environmental Concerns:} The car industry faces scrutiny for its environmental impact. As a
+response, manufacturers are investing in electric vehicles (EVs) and adopting sustainable
+manufacturing practices.
+
+\textbf{Safety and Regulations:} Governments set safety and emissions standards that impact car
+design, manufacturing, and features. These standards aim to enhance road safety and reduce
+environmental harm.
+
+\textbf{Competition:} The car industry is highly competitive, with numerous automakers vying for
+market share. Brand reputation, vehicle quality, pricing, and innovation are key competitive
+factors.
+
+\textbf{Supply Chain:} The car industry relies on an intricate supply chain involving suppliers of
+various components, materials, and technologies required for vehicle production.
+
+\textbf{Economic Impact:} The car industry contributes significantly to economic growth by creating
+jobs, generating revenue for suppliers, and supporting related industries like steel, plastics,
+electronics, and more.
+
+\textbf{Digital Transformation:} The industry is experiencing a digital transformation with the
+integration of connected car technology, self-driving features, and digital platforms for vehicle
+services.
+
+\textbf{Mobility Trends:} Beyond traditional car ownership, the industry is witnessing the rise of car-sharing, ride-hailing services, and mobility-as-a-service platforms, transforming how people
+access and use cars.
+
+\textbf{Challenges and Future Outlook:} The industry faces challenges such as the transition to
+electric and autonomous vehicles, adapting to changing mobility patterns, and addressing
+infrastructure requirements for new technologies.
+
+In summary, the car automobile industry is a dynamic and ever-evolving sector that shapes
+transportation options, urban landscapes, and personal lifestyles. It is influenced by
+technological advancements, environmental concerns, shifting consumer preferences, and the
+ongoing pursuit of safer, more efficient, and sustainable mobility solutions.
+mobility solutions.
+
+\newpage
+
+\textbf{Company Profile (Establishment)}\\
+\textbf{Toyota Motor Corporation}\\
+Toyota Motor Corporation, commonly known as Toyota, is a Japanese multinational
+automotive manufacturer headquartered in Toyota City, Aichi, Japan. Established in 1937 by
+Kiichiro Toyoda, Toyota has grown to become one of the world's largest and most renowned
+automobile manufacturers. With a strong focus on innovation, quality, and sustainable
+practices, Toyota has left an indelible mark on the automotive industry.
+
+\textbf{Historical Background:} Toyota's origins can be traced back to the textile machinery business
+of the Toyoda family. Kiichiro Toyoda, inspired by the potential of automobile manufacturing,
+founded Toyota as a separate division of his father's company. Toyota's first passenger car, the
+Model AA, was introduced in 1936, followed by the launch of its first commercial truck, the
+Model G1, in 1935. These early endeavors marked the beginning of Toyota's journey towards
+becoming an automotive powerhouse.
+
+\textbf{Global Presence:} Toyota operates in more than 170 countries and regions globally, with
+manufacturing plants and research facilities strategically located to cater to different markets.
+The company has consistently maintained a strong presence in North America, Asia, Europe,
+and other regions, adapting its products to suit local preferences and regulatory requirements.
+
+Toyota's business model is based on the ``Guiding Principles of Toyota''
+
+\textbf{Guiding Principles of Toyota}
+
+\begin{wrapfigure}{r}{0.45\textwidth}
+    \centering
+    \vspace{-1cm}
+    \includegraphics[width=0.45\textwidth]{report_assets/ch2_img-000.png}
+    \vspace{-1cm}
+\end{wrapfigure}
+\textbf{Toyota Philosophy:} The ``Toyota Way'' refers to the guiding philosophy, principles, and
+practices that define the organizational culture and approach to business at Toyota Motor
+Corporation. Developed over decades, the Toyota
+Way serves as a foundation for the company's
+success and has had a significant influence on lean
+manufacturing and management practices
+worldwide. It encompasses the company's values,
+management practices, and operational principles
+that aim to achieve continuous improvement,
+innovation, and customer satisfaction. The Toyota
+
+\textbf{Toyota Production System:} One of Toyota's most significant contributions to manufacturing is
+the development of the TPS, which revolutionized production efficiency and quality control. TPS
+is characterized by the principles of ``Just-In-Time'' manufacturing, where materials and
+components are ordered and produced only when needed, and ``Kaizen,'' which promotes
+continuous improvement throughout all levels of the organization. This approach has been
+widely adopted in various industries beyond automotive manufacturing.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.70\textwidth]{report_assets/ch2_img-003.png}
+    \caption*{Toyota Global Vision}
+\end{figure}
+
+\begin{itemize}
+    \item[$\triangleright$] \textbf{Innovation and Technology:} Toyota has been at the forefront of automotive
+    innovation. It introduced the world's first mass-produced hybrid car, the Toyota Prius,
+    in 1997, which revolutionized the automotive landscape by popularizing hybrid
+    technology. The company has continued to invest heavily in research and development,
+    leading to advancements in electric vehicles (EVs), self-driving technology, and fuel
+    cell vehicles.
+    \item[$\triangleright$] \textbf{Commitment to Sustainability:} Toyota has positioned itself as a leader in sustainable
+    mobility. Beyond hybrid vehicles, it has made significant strides in hydrogen fuel cell
+    technology, exemplified by the Toyota Mirai. Additionally, Toyota is committed to
+    reducing its environmental impact through initiatives like recycling and minimizing
+    waste in its manufacturing processes.
+    \item[$\triangleright$] \textbf{Challenges and Future Outlook:} While Toyota has enjoyed considerable success, it
+    faces challenges like other automakers, including adapting to evolving consumer
+    preferences, meeting stricter emissions regulations, and navigating the shift towards
+    electric and autonomous vehicles. However, with its solid reputation, established brand,
+    and commitment to innovation, Toyota is well-positioned to tackle these challenges and
+    continue shaping the automotive industry's future.
+\end{itemize}
+
+\newpage
+
+\textbf{Product Portfolio:}
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\textwidth]{report_assets/ch2_img-006.png}
+\end{figure}
+
+\newpage
+
+2.\textbf{DESCRIPTION OF THE ORGANISATION}
+
+\subsection{COMPANY PROFILE:}
+
+Toyota Kirloskar Auto Parts Pvt Ltd (TKAP). Established in May
+2004, TKAP is a powertrain manufacturing ancillary of Toyota. As a joint venture between
+Toyota Motor Corporation, Aisin Corporation, and Kirloskar Systems Limited, we strive to
+deliver top-notch powertrain solutions. TKAP, an auto parts manufacturing company based at
+\begin{wrapfigure}{r}{0.35\textwidth}
+    \centering
+    \vspace{-0.8cm}
+    \includegraphics[width=0.35\textwidth]{report_assets/company_jv.png}
+    \vspace{-0.5cm}
+\end{wrapfigure}
+Bidadi near Bangalore, India., established in 2002 is a joint venture amongst,
+\begin{itemize}
+    \item Toyota Motor Corporation, Japan
+    \item Aisin Seiki Co. Ltd, Japan
+    \item Kirloskar Systems Limited, India.
+\end{itemize}
+
+\vspace{0.2cm}
+
+\textbf{Mission and Vision:}\\
+Mission: Transform \& Diversify with Agility - `` Business \& People excellence ''\\
+Vision: Challenge Impossible \& Lead to be the most preferred company for ``Advanced Power Train Solution'' Towards Mobility for all\\
+Tag Line: Demonstrate true Competitive and Operational Excellence (C-O-E) through effective use of 3 Pillar in daily management
+
+\textbf{Company Objectives}\\
+Toyota company has three objectives which are enlisted below:
+\begin{enumerate}[label=\alph*.]
+    \item To secure the profit (Prerequisite condition for business management)
+    \item To carry out social mission (Offering good product timely with cheap price)
+    \item To sustain permanently (Creating better life for employees)
+    \item Reducing costs while enhancing effectiveness and efficiency
+\end{enumerate}
+
+\subsection{ORGANISATION STRUCTURE:}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\textwidth]{report_assets/ch2_img-010.png}
+    \caption*{Fig. Organisation structure chart}
+\end{figure}
+
+\subsection{PRODUCTS AND SERVICES OFFERED:}
+
+\textbf{Products and Services:}
+
+\begin{itemize}
+    \item \textbf{Core Expertise:} Manufactures and supplies powertrain components for automobiles,
+    including:
+    \begin{itemize}[label=o]
+        \item Manual transmissions
+        \item Hybrid transmissions
+        \item Rear axles
+        \item Propeller shafts
+        \item Recently established production of e-Drive components for electric vehicles
+        (EVs) -- first in Asia outside Japan.
+        \item Differential
+        \item Transaxels
+    \end{itemize}
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.80\textwidth]{report_assets/ch2_img-011.png}
+    \caption*{Fig. TKAP transmission used in different cars}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.80\textwidth]{report_assets/ch2_img-013.png}
+    \caption*{Fig. TKAP rear axles image}
+\end{figure}
+
+\textbf{Market Positioning and Strategy:}
+\begin{itemize}
+    \item \textbf{Focus on Powertrain Segment:} Caters to a specific niche within the auto parts
+    industry, crucial for vehicle movement and performance.
+    \item \textbf{Leveraging Expertise:} Benefits from Toyota's technical knowledge while maintaining
+    cost competitiveness through local manufacturing in India.
+    \item \textbf{Adapting to Electrification:} Recognizes the shift towards EVs and strategically
+    invests in e-axles component production for future growth.
+    \item \textbf{Contribution to `Make in India':} Aligns with the Indian government's initiative to
+    establish India as a global auto parts manufacturing hub.
+\end{itemize}
+
+% ============================================================
+% CHAPTER 3: METHODOLOGY (SYSTEM ARCHITECTURE)
+% ============================================================
+\newpage
+\begin{center}
+{\large\bfseries CHAPTER 3}\\[0.2cm]
+{\large\bfseries METHODOLOGY}
+\end{center}
+
+\vspace{0.5cm}
+
+\setcounter{section}{3}
+\setcounter{subsection}{0}
+
+\subsection{CORE PHILOSOPHY:}
+
+The VaxDrive project is built on three non-negotiable principles that govern every engineering decision:
+\begin{enumerate}
+    \item \textbf{Air-Gapped First}: The system operates with zero external connectivity. No cloud APIs, no external telemetry, and no remote crash reporting are permitted.
+    \item \textbf{Zero Installation}: The \texttt{VaxAgent} must execute strictly from the USB \texttt{VAXDRIVE} volume and leave absolutely no footprint behind on the Human Machine Interfaces (HMIs) — not even a temp file.
+    \item \textbf{No ORMs or UI Magic}: The data layer utilizes raw parameterized SQL (via \texttt{Microsoft.Data.Sqlite}) to ensure absolute control over memory performance and lock contention via SQLite's WAL mode.
+\end{enumerate}
+
+\subsection{SYSTEM ARCHITECTURE:}
+
+The VaxDrive system is split into three interconnected nodes, each handling a distinct phase of the security pipeline:
+
+\subsubsection{Node A: Hardware Path (ATtiny85 HID Emulator)}
+To bypass disabled Windows AutoRun features on locked-down HMIs, a physical Digispark ATtiny85 microcontroller emulator is used. It presents itself as a USB keyboard to the host, waits 3 seconds for driver initialization, opens the \texttt{Win+R} run dialog, and types a small \texttt{cmd} batch loop. This loop scans drives \texttt{D:} through \texttt{Z:} searching for a \texttt{.vaxdrive} marker file and silently launches the agent payload upon discovery.
+
+\subsubsection{Node B: VaxAgent (C\# Console Daemon)}
+The \texttt{VaxAgent} is the core execution daemon. It manages the scan lifecycle, handles service lifetimes, and produces the encrypted output payload.
+\begin{itemize}
+    \item \textbf{TopologyMap}: Passively listens to network traffic (DNP3, CIP, BACnet protocols) via \texttt{SharpPcap} to build a map of the factory floor without injecting any packets.
+    \item \textbf{YaraScanner}: Reads running process memory in 4MB chunks to match OT-specific malware signatures against a local rule set.
+    \item \textbf{NvdPaginationEngine}: Fetches and stores CVE data in incremental pages into an offline SQLite database for vulnerability matching against discovered software versions.
+    \item \textbf{Data Security}: Outputs are structured as a \texttt{.vax} JSON payload, encrypted using \texttt{AES-256-GCM}, and signed with an \texttt{HMAC-SHA256} key derived from the hardware token.
+\end{itemize}
+
+\subsubsection{Node C: VaxDock (C\# WPF Analyst Workstation)}
+\texttt{VaxDock} is the secure air-gapped analyst workstation application. It is responsible for decrypting the \texttt{.vax} files, validating cryptographic signatures, and parsing the data into an offline SQLite database secured by SQLCipher. The application hosts the UI dashboards where analysts review CVE severity deltas and remediation strategies.
+
+\subsection{SECURITY BOUNDARIES AND HARDENING:}
+
+A critical part of the methodology was ensuring strict security boundaries throughout the software:
+\begin{itemize}
+    \item \textbf{Memory Zeroization}: Cryptographic keys derived from hardware tokens are pinned in unmanaged memory, transferred to a \texttt{SecureString}, and instantly wiped using \texttt{Array.Clear} and \texttt{Marshal.ZeroFreeBSTR} after use.
+    \item \textbf{P/Invoke Surface Control}: Unmanaged interoperability calls (e.g., \texttt{ReadProcessMemory}) are heavily restricted, wrapped in \texttt{try/catch} blocks, and limited to x64 process targets.
+    \item \textbf{Attack Surface Reduction}: The agent relies solely on passive PCAP captures (zero listening sockets) and restricts all external configuration to specific, predefined environment variables.
+\end{itemize}
+
+\subsection{CHALLENGES ENCOUNTERED:}
+
+\begin{enumerate}
+    \item \textbf{Legacy Platform Compatibility}: Targeting both \texttt{.NET 8.0} and \texttt{.NET 3.5} simultaneously required careful conditional compilation directives and manual testing on Windows XP SP3 virtual machines.
+    \item \textbf{SQLite Concurrency}: The VaxAgent and VaxDock both access the same SQLite database in WAL mode, requiring careful management of write-ahead log checkpointing to avoid lock contention.
+    \item \textbf{Memory Access Restrictions}: Reading process memory via \texttt{ReadProcessMemory} requires elevated privileges. Processes with \texttt{PROTECTION\_LEVEL\_WINTCB} (System processes) raise \texttt{ERROR\_ACCESS\_DENIED} and had to be gracefully skipped.
+    \item \textbf{HID Emulation Timing}: The ATtiny85 keyboard emulator required precise timing adjustments to account for varying boot times of different HMI hardware models.
+    \item \textbf{Key Derivation from Hardware}: Extracting the raw key material from Kingston hardware tokens required low-level USB HID report communication, with careful handling of write-protect state detection.
+    \item \textbf{Network Protocol Passivity}: Ensuring the \texttt{TopologyMap} module never injected any packets into OT networks (which can crash PLCs) required strict read-only PCAP filter configurations.
+\end{enumerate}
+
+% ============================================================
+% CHAPTER 4: PROPOSAL FOR FUTURE INTERNS
+% ============================================================
+\newpage
+\begin{center}
+{\large\bfseries CHAPTER 4}\\[0.2cm]
+{\large\bfseries PROPOSAL FOR FUTURE INTERNS}
+\end{center}
+
+\vspace{0.5cm}
+
+\setcounter{section}{4}
+\setcounter{subsection}{0}
+
+While the current version of VaxDrive functions well in its primary use cases, the platform is designed for continuous iteration. Based on the project roadmap and architectural discussions with senior engineers, the following enhancements are proposed for future development cycles:
+
+\subsection{GATHERING ADDITIONAL INFORMATION:}
+
+Future interns should begin by thoroughly reading the full project documentation provided in the Appendices of this report, particularly:
+\begin{itemize}
+    \item \textbf{Appendix A: Developer Onboarding}: Covers the "Senior Engineer Traps" guide — critical lessons about SQLite concurrency, WPF threading, and OT network fragility.
+    \item \textbf{Appendix B: Hardware Requirements}: Specifies exact hardware models for the ATtiny85 emulator, Kingston tokens, and compatible USB drives.
+    \item \textbf{Appendix C: Incident Response Runbook}: Documents all defined response procedures for YARA hits and tamper alerts.
+\end{itemize}
+
+\subsection{FILLING IN AND MAPPING HARDWARE CAPABILITIES:}
+\begin{itemize}
+    \item \textbf{Custom Enclosures}: Develop a custom physical enclosure featuring a dedicated ``Scan'' button to trigger operations manually, eliminating the need for HID keyboard emulation.
+    \item \textbf{OLED Status Display}: Integrate a Tiny4kOLED display directly onto the USB device to provide operators with real-time scan progress and status codes without relying on the software Operator Console.
+    \item \textbf{Multi-Token Support}: Extend the hardware key derivation layer to support multiple hardware token vendors beyond Kingston, including YubiKey HSM.
+\end{itemize}
+
+\subsection{ANALYSING AND VALIDATING SOFTWARE CAPABILITIES:}
+\begin{itemize}
+    \item \textbf{Expanded Legacy Support}: Deepen support for Windows XP SP3 systems, ensuring \texttt{.NET 3.5} legacy payloads function flawlessly across highly restrictive, legacy HMI environments.
+    \item \textbf{Advanced Asset Classification}: Introduce a UI-driven mechanism within VaxDock for operators to define asset criticality, allowing the system to generate more accurate risk scoring based on plant layout rather than generic CVSS scores.
+\end{itemize}
+
+\subsection{DOCUMENTING FINDINGS AND RECOMMENDATIONS:}
+
+Future interns should document all new hardware and software integrations using the established markdown templates. All security-relevant changes must be logged in the Hardening Checklist (see \textbf{Appendix D}) and reviewed by a senior engineer before merging.
+
+% ============================================================
+% CHAPTER 5: SKILLS AND KNOWLEDGE GAINED
+% ============================================================
+\newpage
+\begin{center}
+{\large\bfseries CHAPTER 5}\\[0.2cm]
+{\large\bfseries SKILLS AND KNOWLEDGE GAINED}
+\end{center}
+
+\vspace{0.5cm}
+
+\setcounter{section}{5}
+\setcounter{subsection}{0}
+
+\subsection{Skills and Knowledge Gained}
+
+Technical skills developed during the internship:
+
+\begin{center}
+\begin{tabular}{|p{0.32\linewidth}|p{0.60\linewidth}|}
+\hline
+\textbf{Technical Skills} & \textbf{Description} \\ \hline
+C\# \& .NET Development & Developed multi-targeted payloads for .NET 8.0 and .NET 3.5 and wrote backend logic using raw parameterized SQL. \\ \hline
+WPF \& XAML UI Design & Designed data-heavy user interfaces for the VaxDock analyzer, including the Dashboard and Remediation modules. \\ \hline
+Memory Forensics \& YARA & Integrated and optimized memory scanning capable of reading running processes in 4MB chunks to identify malware signatures. \\ \hline
+Cryptography \& Hardening & Implemented AES-256-GCM encryption, HMAC-SHA256 signature generation, SQLCipher database encryption, and secure memory pinning. \\ \hline
+Hardware Scripting & Automated USB preparation and firmware flashing for the ATtiny85 via Arduino IDE, and created PowerShell build scripts. \\ \hline
+Passive Network Analysis & Used SharpPcap to capture OT protocol packets (DNP3, CIP, BACnet) without injecting any traffic. \\ \hline
+\end{tabular}
+\end{center}
+
+\subsection{Soft Skills Gained}
+
+In addition to technical skills, my internship at TKAP provided opportunities to develop essential soft skills:
+
+\begin{center}
+\begin{tabular}{|p{0.32\linewidth}|p{0.60\linewidth}|}
+\hline
+\textbf{Soft Skills} & \textbf{Description} \\ \hline
+Communication & Engaged in clear communication with senior engineers and team members during code reviews and architectural discussions. \\ \hline
+Teamwork and Collaboration & Collaborated across the cyber security and hardware teams to integrate software and physical components. \\ \hline
+Problem-Solving & Worked through difficult technical challenges such as SQLite lock contention and HID emulation timing. \\ \hline
+Time Management & Prioritised tasks to meet weekly sprint deadlines across the different project phases. \\ \hline
+Adaptability & Adapted to changing project requirements and incorporated feedback from senior engineers throughout the internship. \\ \hline
+\end{tabular}
+\end{center}
+
+\subsection{Industrial Knowledge Gained}
+
+\begin{center}
+\begin{tabular}{|p{0.22\linewidth}|p{0.35\linewidth}|p{0.35\linewidth}|}
+\hline
+\textbf{Feature} & \textbf{OT Security} & \textbf{IT Security} \\ \hline
+Primary Goal & Availability and Safety & Confidentiality and Integrity \\ \hline
+Patch Cadence & Rarely patched (years) & Frequent patches (weeks) \\ \hline
+Connectivity & Air-gapped or isolated & Internet-connected \\ \hline
+OS Versions & Legacy (Windows XP, 7) & Modern (Windows 10/11) \\ \hline
+Scanning Risk & High — can crash PLCs & Low — systems resilient \\ \hline
+\end{tabular}
+\end{center}
+
+\vspace{0.3cm}
+OT security demands a fundamentally different mindset from IT security. The principle of \textit{``first, do no harm''} applies directly: any active probe or scan that disrupts a running PLC can halt production and cause physical damage. This awareness shaped every engineering decision made during the internship.
+
+% ============================================================
+% CHAPTER 6: INTERNSHIP MANUAL / FIELD OPERATIONS
+% ============================================================
+\newpage
+\begin{center}
+{\large\bfseries CHAPTER 6}\\[0.2cm]
+{\large\bfseries VAXDRIVE FIELD OPERATIONS MANUAL}
+\end{center}
+
+\vspace{0.5cm}
+
+\setcounter{section}{6}
+\setcounter{subsection}{0}
+
+\subsection{Program Setup and Compilation}
+
+The VaxDrive ecosystem relies on automated build scripts to ensure binaries are trimmed, signed, and staged correctly. The steps below are based on the \texttt{scripts/build\_release.ps1} script.
+
+\begin{enumerate}
+    \item Configure cryptographic keys (\texttt{VAXDRIVE\_MASTER\_KEY}, \texttt{VAXDRIVE\_HMAC\_KEY}, \texttt{VAXDRIVE\_BUILD\_KEY}) in the \texttt{.env} file at the repository root.
+    \item Execute the build script via PowerShell: \texttt{.\\scripts\\build\_release.ps1}
+    \item Format a 16GB+ USB drive as \textbf{exFAT} with the volume label \textbf{VAXDRIVE}.
+    \item Copy the generated \texttt{deploy\_payload/} contents to the root of the USB drive.
+    \item Run \texttt{PrepareUsb.ps1} to write the \texttt{.vaxdrive} marker file and configure volume encryption.
+\end{enumerate}
+
+\subsection{Field Deployment (Execution)}
+
+For operators deploying the agent on a factory floor HMI:
+\begin{enumerate}
+    \item Insert the hardware security token (Kingston/IronKey) into the HMI first, followed by the VaxDrive USB.
+    \item The ATtiny85 HID emulator will automatically open a command prompt and launch the agent after a 3-second delay.
+    \item Alternatively, the agent can be installed as a Windows background service using \texttt{InstallService.ps1} or run manually in daemon mode: \texttt{D:\textbackslash VaxAgent\textbackslash VaxAgent.exe --daemon}
+    \item The \textbf{Operator Console} (TUI) provides live scan status. Key controls:
+    \begin{itemize}
+        \item \texttt{[R]} -- Force an immediate YARA malware scan
+        \item \texttt{[S]} -- Trigger a manual NVD vulnerability database update
+    \end{itemize}
+\end{enumerate}
+
+\subsection{Incident Response Runbook}
+
+The following protocols govern immediate actions during security anomalies:
+\begin{itemize}
+    \item \textbf{YARA Hit Detected}: Do NOT reboot the computer. Capture the Operator Console output, retrieve the HTML scan report to identify the affected PID, and escalate to the SOC team immediately. Preserve memory state.
+    \item \textbf{Update Tamper Detected}: If an HMAC audit flags a hash mismatch on update files, delete all contents in the \texttt{updates/} folder and physically verify the write-protect switch on the USB drive.
+    \item \textbf{Agent Integrity Failure}: If the core binary fails its own signature validation, unplug the USB immediately. The host computer is assumed to be compromised and must be isolated from the network before escalation.
+\end{itemize}
+
+% ============================================================
+% CHAPTER 7: MY EXPERIENCE AT TKAP
+% ============================================================
+\newpage
+\begin{center}
+{\large\bfseries CHAPTER 7}\\[0.2cm]
+{\large\bfseries MY EXPERIENCE AT TKAP}
+\end{center}
+
+\vspace{0.5cm}
+
+\setcounter{section}{7}
+\setcounter{subsection}{0}
+
+My TKAP internship began with a thorough introduction to the engineering department and its security protocols. Arun Kumar R Sir provided an overview of the company's OT security posture and the TKAP production environment. I also met Prakash H D Sir, Manager, who assessed my background and introduced me to the project scope.
+
+\textbf{Week 1-2: Onboarding and Architecture Familiarization}\\
+The first couple of weeks were spent learning the differences between standard IT and OT security. I read through the project documentation, in particular the ``Senior Engineer Traps'' guide (see \textbf{Appendix A}), which explained real-world pitfalls around SQLite concurrency, WPF threading, and the fragility of OT networks. My first technical task was getting the C\# codebase to compile correctly using the PowerShell build scripts and verifying that the dual-targeted payloads (.NET 8.0 and .NET 3.5) both produced working binaries.
+
+$\triangleright$ Understanding the project philosophy -- Air-Gapped First, Zero Installation -- required adjusting how I thought about software. Every line of code had to be evaluated for whether it could leave a trace on the host.
+
+$\triangleright$ I also spent time familiarizing myself with the ATtiny85 HID emulator by flashing test firmware using the Arduino IDE and testing it against a locked Windows 10 test machine.
+
+\textbf{Week 3-4: Feature Development and WPF Integration}\\
+During this time, I started writing code for the \texttt{VaxDock} application. I built UI screens like the \texttt{DeviceDetail} and \texttt{RemediationCardView} views using XAML and C\#. One of the main challenges was making sure the UI did not freeze while reading data from the encrypted SQLite database. We used standard SQL queries with explicit \texttt{BeginTransaction} calls instead of an ORM to keep memory usage low and reads predictable.
+
+$\triangleright$ I conducted multiple review sessions with the senior engineer to audit the UI data bindings and ensure no sensitive CVE data was persisted in application memory longer than necessary.
+
+$\triangleright$ I also contributed to the NVD incremental caching logic, implementing the pagination engine that downloads CVE data in chunks and stores delta updates rather than full database replacements.
+
+\textbf{Week 5-6: Hardware Integration and Memory Forensics}\\
+In the last few weeks, I moved over to work on the \texttt{VaxAgent} background service. I helped set up the \texttt{YaraScanner} so it could read process memory using \texttt{ReadProcessMemory} without triggering antivirus alarms. I also worked on the hardware token integration code, making sure encryption keys extracted from the Kingston USB drives were pinned securely in unmanaged memory and wiped via \texttt{Marshal.ZeroFreeBSTR} after use.
+
+Working through these tasks required patience, a lot of testing, and asking the right questions when I got stuck. Building software for an air-gapped system taught me practical skills that I could not have learned in a classroom alone.
+
+\vspace{0.5cm}
+\textbf{Overall Learning and Experience}\\
+This internship proved to be a highly valuable learning experience. I gained deep insights into OT/ICS security engineering, hardware-software integration, and the discipline required to build software for critical infrastructure. Playing a role in developing a real security tool used to protect factory-floor endpoints at TKAP was a highlight. I am confident that the knowledge and skills I have developed will be a valuable foundation for my career in cybersecurity.
+
+% ============================================================
+% CHAPTER 8: APPENDIX
+% ============================================================
+\newpage
+\begin{center}
+{\large\bfseries CHAPTER 8}\\[0.2cm]
+{\large\bfseries APPENDIX}
+\end{center}
+
+\vspace{0.5cm}
+
+\setcounter{section}{8}
+\setcounter{subsection}{0}
+
+\subsection{Internship Schedule}
+
+\begin{center}
+\begin{tabular}{|p{0.22\linewidth}|p{0.68\linewidth}|}
+\hline
+\textbf{Timeframe} & \textbf{Key Activities \& Deliverables} \\ \hline
+\textbf{Week 1 (July 1-7)} &
+Security orientation and onboarding at TKAP. \\
+& Studied architecture constraints (Air-Gapped First, Zero Install). \\
+& Configured development environment; successfully ran automated builds. \\
+& ATtiny85 firmware flashing and basic HID emulation tests. \\ \hline
+\textbf{Week 2 (July 8-14)} &
+Deep-dive into VaxAgent codebase and Node architecture. \\
+& Read ONBOARDING.md, FieldOpsGuide.md, and IncidentRunbook.md. \\
+& Set up dual-target (.NET 8.0 / .NET 3.5) build verification. \\ \hline
+\textbf{Week 3 (July 15-21)} &
+C\# and WPF frontend development for VaxDock. \\
+& Built DeviceDetail and RemediationCardView UI screens. \\
+& Implemented raw SQL queries and WAL mode tuning. \\ \hline
+\textbf{Week 4 (July 22-28)} &
+NVD incremental caching and pagination engine implementation. \\
+& VaxDock code review and security audit with senior engineer. \\
+& SQLite WAL concurrency testing. \\ \hline
+\textbf{Week 5-6 (July 29-30)} &
+VaxAgent YaraScanner integration and memory forensics. \\
+& Hardware token key derivation and memory zeroization. \\
+& Final report compilation and project handover documentation. \\ \hline
+\end{tabular}
+\end{center}
+
+% ============================================================
+% CONCLUSION
+% ============================================================
+\newpage
+\begin{center}
+{\large\bfseries CONCLUSION}
+\end{center}
+
+\vspace{0.5cm}
+
+The VaxDrive project conducted during this internship at Toyota Kirloskar Auto Parts Pvt. Ltd. represents a meaningful step forward in securing vulnerable, air-gapped factory endpoints. This internship saw a series of genuine achievements, culminating in contributions to the development of the VaxDrive-VaxAgent desktop application and its surrounding ecosystem.
+
+Key achievements of the project include:
+\begin{itemize}
+    \item \textbf{Development of a Zero-Footprint Solution}: Contributed to an agent that runs directly from a hardware-encrypted USB drive, bypassing the need for host installations while gathering vital vulnerability and network data.
+    \item \textbf{Robust Security Implementation}: Gained hands-on experience implementing AES-256-GCM encryption, HMAC-SHA256 validation, SQLCipher database encryption, and strict unmanaged memory management.
+    \item \textbf{Comprehensive Operations Documentation}: Helped formalize the operational procedures, incident response runbooks, and hardening checklists necessary to deploy the tool safely in highly restrictive OT environments.
+    \item \textbf{Hardware Integration Experience}: Worked with physical security tokens, ATtiny85 HID emulators, and the full USB preparation pipeline from firmware to deployment.
+\end{itemize}
+
+Looking ahead, continued evaluation and refinement of the VaxDrive ecosystem will remain important. This includes deepening legacy OS support, expanding hardware token compatibility, and refining the asset risk scoring model. Feedback from field deployments at TKAP will serve to further improve the tool's relevance in real production environments.
+
+In conclusion, this internship has not only contributed to TKAP's internal security capabilities but has also laid a strong foundation for my ongoing professional growth. The practical experience gained in developing secure, multi-targeted C\# applications for critical infrastructure has deeply enriched my understanding of cybersecurity engineering as a discipline.
+
+\newpage
+\appendix
+% --- ONBOARDING & SENIOR ENGINEER TRAPS ---
+\section{VaxDrive Developer
+Onboarding}\label{vaxdrive-developer-onboarding}
+
+Welcome to the VaxDrive ecosystem! This guide will systematically orient
+you to the project's unique constraints, physical hardware integration,
+and the overarching architecture required for Operating Technology (OT)
+deployments.
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsection{1. Core Philosophy}\label{core-philosophy}
+
+Developing for heavy industry (Power Plants, Manufacturing, Utilities)
+requires a completely different mindset than developing for the modern
+web.
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \textbf{Air-Gapped First}: We assume absolute zero internet
+  connectivity. No cloud APIs, no external telemetry, no remote crash
+  reporting.
+\item
+  \textbf{Zero Installation}: HMIs (Human Machine Interfaces) are highly
+  regulated. You cannot run traditional installers. The
+  \texttt{VaxAgent} must execute strictly from the USB \texttt{VAXDRIVE}
+  volume and leave absolutely no footprint behind.
+\item
+  \textbf{No ORMs or UI Magic}: We use raw parameterized SQL (via
+  \texttt{Microsoft.Data.Sqlite}) in \texttt{VaxDock}. This provides
+  absolute control over memory performance and lock contention via
+  SQLite's WAL mode. We do not use Entity Framework.
+\end{enumerate}
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsection{2. System Architecture}\label{system-architecture}
+
+The VaxDrive system is composed of three interconnected nodes, each
+handling a distinct phase of the pipeline:
+
+\subsubsection{Node A: Hardware Path (ATtiny85
+Emulator)}\label{node-a-hardware-path-attiny85-emulator}
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Role}: Bypasses dead Windows AutoRun features on modern
+  operating systems.
+\item
+  \textbf{Mechanism}: Plugs in as a fake USB keyboard, waits 3 seconds,
+  opens the \texttt{Win+R} dialog, and types a raw \texttt{cmd} loop.
+\item
+  \textbf{Execution}: The loop scans drives \texttt{D:} through
+  \texttt{Z:} searching for a \texttt{.vaxdrive} marker file. When it
+  finds it, it silently launches the agent payload.
+\end{itemize}
+
+\subsubsection{Node B: VaxAgent (C\# Console
+Payload)}\label{node-b-vaxagent-c-console-payload}
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Role}: Gathers vulnerabilities, network data, and processes
+  from the target machine.
+\item
+  \textbf{Mechanism}: Dual-targeted for both modern (\texttt{net8.0})
+  and legacy (\texttt{net3.5} for Windows XP/7) platforms. It performs
+  non-intrusive WMI queries, pure registry reads, and passive
+  \texttt{SharpPcap} ARP sweeps.
+\item
+  \textbf{Output}: Generates a strictly structured \texttt{.vax} JSON
+  payload, encrypts it using \texttt{AES-256-GCM}, signs it with an
+  \texttt{HMAC-SHA256} key, and writes it back to the physical USB
+  drive.
+\end{itemize}
+
+\subsubsection{Node C: VaxDock (C\# WPF
+Analyzer)}\label{node-c-vaxdock-c-wpf-analyzer}
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Role}: The secure air-gapped analyst workstation that ingests
+  the payloads.
+\item
+  \textbf{Mechanism}: Decrypts the \texttt{.vax} files, validates the
+  cryptographic signatures to ensure the payload hasn't been tampered
+  with, and logs the findings into a centralized SQLite database for
+  historical reporting and cadence alerts.
+\end{itemize}
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsection{3. Directory Layout}\label{directory-layout}
+
+\begin{itemize}
+\tightlist
+\item
+  \texttt{/VaxAgent}: The deployment payload (Dual Target).
+\item
+  \texttt{/VaxDock}: The WPF Analyst application.
+\item
+  \texttt{/Models}: Shared domain definitions (CVE schemas, Finding
+  statuses).
+\item
+  \texttt{/Hardware}: The ATtiny85 C++ sketches and the batch script
+  launchers.
+\item
+  \texttt{/Tests}: xUnit suites validating the cryptography and OT
+  network parsers.
+\item
+  \texttt{/scripts}: PowerShell and Bash automation for building
+  production releases.
+\item
+  \texttt{/docs}: Central repository for architectural decisions.
+\end{itemize}
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsection{4. Critical Reading}\label{critical-reading}
+
+\begin{quote}
+{[}!IMPORTANT{]}\\
+\textbf{Mandatory Reading}: Before writing a single line of code, must read the ``Senior Engineer Traps'' guide.\\
+It contains hard-learned, real-world lessons about SQLite concurrency,
+WPF threading, and OT network fragility (e.g., why you never send write
+PDUs to a 1990s Siemens PLC).
+\end{quote}
+
+
+% --- HARDWARE REQUIREMENTS ---
+\section{Hardware Requirements}\label{hardware-requirements}
+
+This document outlines the physical hardware requirements for deploying
+the VaxDrive ecosystem.
+
+\subsection{Development Requirements}\label{development-requirements}
+
+What you need to build, test, and run VaxDrive today:
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{USB Flash Drive}: Any standard 16GB+ USB drive.
+\item
+  \textbf{Security Laptop}: Windows 10/11 machine running VaxDock (4GB+
+  RAM, 10GB storage).
+\item
+  \textbf{Npcap}: Version 1.60+ installed on the Security Laptop
+  (required for SharpPcap if network discovery is enabled).
+\end{itemize}
+
+\subsection{Target Scanned Machine (HMI / Engineering
+Station)}\label{target-scanned-machine-hmi-engineering-station}
+
+The endpoints where VaxAgent.exe will execute:
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Target Support}: Windows 7 SP1+, Windows 10, Windows 11.
+\item
+  \textbf{Experimental Support}: Windows XP SP3 (\texttt{.NET\ 3.5}
+  build).
+\end{itemize}
+
+\textbf{Execution Profile}: - Network required: \textbf{NO} - Elevation
+required: \textbf{NO} (graceful fallback expected if UAC triggers) -
+Writes to host: \textbf{NO} (any artifacts are limited to normal OS
+execution telemetry) - Runtime install required: \textbf{NO}
+(self-contained binaries) - Launch Method: \textbf{Manual Execution}
+(Double-click \texttt{VaxAgent.exe} from the drive)
+
+\subsection{Production
+Recommendations}\label{production-recommendations}
+
+For enterprise deployments on actual factory floors, the following are
+highly recommended:
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Hardware Encrypted USB}: Devices like IronKey S1000 or
+  Kingston Vault Privacy 80 providing AES-256 XTS onboard encryption.
+\item
+  \textbf{Read-Only Deployment Mode}: Hardware or policy-level write
+  protection on the \texttt{/engine} and \texttt{/definitions}
+  partitions to prevent malware infection.
+\item
+  \textbf{Digitally Signed Binaries}: Code signing certificates for all
+  executables.
+\item
+  \textbf{Asset Classification Configured}: Operator-defined criticality
+  for accurate risk scoring.
+\end{itemize}
+
+\subsection{Future Hardware
+Enhancements}\label{future-hardware-enhancements}
+
+Concepts for future iterations of the platform:
+
+\begin{itemize}
+\tightlist
+\item
+  Physical scan button (custom enclosure)
+\item
+  OLED status display for scan progress
+\end{itemize}
+
+
+% --- INCIDENT RESPONSE RUNBOOK ---
+\section{Incident Response Runbook}\label{incident-response-runbook}
+
+This runbook outlines the required immediate actions when the VaxDrive
+agent detects anomalous or malicious activity on the factory floor.
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsection{Scenario 1: YARA Hit
+Detected}\label{scenario-1-yara-hit-detected}
+
+\textbf{Trigger:} The Operator Console displays a YARA hit count greater
+than 0, or an alert log contains
+\texttt{CEF:0\textbar{}...\textbar{}YaraMatch}. \textbf{Symptoms:} The
+agent has found a known malware pattern (e.g., Industroyer2, Triton) in
+the active memory of a running process on the factory computer.
+\textbf{Immediate Actions:} - {[} {]} Do NOT reboot the computer or
+unplug the network cable immediately, as memory forensics may be lost. -
+{[} {]} Take a photo of the Operator Console showing the ``last rule
+name''. - {[} {]} Retrieve the latest HTML report from the
+\texttt{reports\textbackslash{}} folder to identify the specific Process
+ID (PID) that was flagged. \textbf{Escalation:} Call the Level 3
+Security Operations Center (SOC) immediately. Read them the rule name
+and PID. Stand by to physically isolate the machine if directed.
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsection{Scenario 2: Hardware Token
+Failure}\label{scenario-2-hardware-token-failure}
+
+\textbf{Trigger:} The agent service repeatedly stops, or the Operator
+Console shows \texttt{{[}FATAL\ ERROR{]}\ Hardware\ token\ unavailable}.
+\textbf{Symptoms:} The cryptographic hardware token (Kingston/IronKey)
+was removed, damaged, or its PIN was locked due to too many failed
+attempts. \textbf{Immediate Actions:} - {[} {]} Verify the hardware
+token is firmly plugged into a working USB port. - {[} {]} Restart the
+\texttt{VaxDriveAgent} service in \texttt{services.msc}. - {[} {]} If
+the service immediately stops again, check the
+\texttt{logs\textbackslash{}} folder for an HMAC audit entry citing
+token failure. \textbf{Escalation:} Do not attempt to format or guess
+the PIN of the hardware token. Return the token and the VaxDrive USB to
+the engineering team for a physical replacement.
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsection{Scenario 3: Update Tamper
+Detected}\label{scenario-3-update-tamper-detected}
+
+\textbf{Trigger:} The \texttt{logs\textbackslash{}} folder contains an
+entry reading:
+\texttt{{[}HMAC\_AUDIT{]}\ \textbar{}\ TamperAlert\ \textbar{}\ Hash\ mismatch\ on\ file...\ Aborting\ update.}
+\textbf{Symptoms:} Someone or something altered the update files in the
+\texttt{updates\textbackslash{}} folder. The file hashes no longer match
+the digitally signed manifest. \textbf{Immediate Actions:} - {[} {]}
+Delete all contents inside the \texttt{updates\textbackslash{}} folder
+immediately. - {[} {]} Ensure the physical write-protect switch on the
+VaxDrive USB is currently set to ON (Read-Only). - {[} {]} Generate a
+fresh HTML report using the Operator Console \texttt{{[}R{]}} key to
+ensure the system is clean. \textbf{Escalation:} Provide the tamper
+audit log to the factory IT manager. A tampered update implies either a
+corrupted USB transfer or an active insider threat attempting to poison
+the agent.
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsection{Scenario 4: NVD Sync
+Anomaly}\label{scenario-4-nvd-sync-anomaly}
+
+\textbf{Trigger:} The HTML report highlights a CVE delta, or an alert is
+generated for an ``Anomalous Shift''. \textbf{Symptoms:} A vulnerability
+severity score for a discovered asset suddenly increased by more than
+3.0 points overnight. \textbf{Immediate Actions:} - {[} {]} Open the
+HTML report and locate the ``CVE Severity Deltas'' table. - {[} {]}
+Identify the \texttt{CVE\ ID} and the specific factory asset (MAC/IP
+address) it impacts. - {[} {]} Check if the asset is currently in active
+production or undergoing maintenance. \textbf{Escalation:} Contact the
+plant engineering lead. Provide the CVE ID and the IP address. A jump of
+\textgreater{} 3.0 usually indicates a theoretical vulnerability was
+just weaponized in the wild, requiring emergency patching.
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsection{Scenario 5: Agent Fails Self-Integrity
+Check}\label{scenario-5-agent-fails-self-integrity-check}
+
+\textbf{Trigger:} The agent refuses to start entirely, logging
+\texttt{IntegrityCheckFailed} to the console or flat file.
+\textbf{Symptoms:} The core \texttt{VaxAgent.exe} binary no longer
+matches its own digital signature. The file has been corrupted or
+maliciously modified by a virus on the factory computer.
+\textbf{Immediate Actions:} - {[} {]} Unplug the VaxDrive USB
+immediately. - {[} {]} Assume the factory computer is compromised by a
+self-replicating virus (like Stuxnet). - {[} {]} Do not plug the
+VaxDrive USB into any other computer on the network.
+\textbf{Escalation:} Call the SOC and declare a potential host
+compromise. The engineering team must physically wipe and re-image the
+VaxDrive USB from a secure, clean terminal.
+
+
+% --- HARDENING CHECKLIST ---
+\section{VaxDrive OT Agent - Hardening
+Checklist}\label{vaxdrive-ot-agent---hardening-checklist}
+
+This checklist must be completed by the designated security operator
+prior to any production deployment in a Level 2/Level 3 OT environment.
+Check each item to confirm compliance and sign the owner column.
+
+\subsection{Section 1: SecureString
+Audit}\label{section-1-securestring-audit}
+
+Confirm that all hardware token bytes and cryptographic keys touching
+the managed heap are pinned and securely zeroized.
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}
+  >{\centering\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3846}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3077}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3077}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\centering
+Status
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Item
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Owner
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+{[} {]} & Verify \texttt{KingstonTokenProvider.GetCryptographicToken()}
+uses \texttt{GCHandle.Alloc(...,\ GCHandleType.Pinned)}. & \\
+{[} {]} & Verify \texttt{KingstonTokenProvider} zeros the raw unmanaged
+byte array (\texttt{Array.Clear}) before releasing the GC pin. & \\
+{[} {]} & Verify \texttt{IronKeyTokenProvider.GetCryptographicToken()}
+frees the COM BSTR (\texttt{Marshal.ZeroFreeBSTR}) in a \texttt{finally}
+block. & \\
+{[} {]} & Verify \texttt{AgentBootstrap} clears \texttt{SecureString}
+references when the \texttt{WM\_DEVICECHANGE} (USB eject) event fires.
+& \\
+\end{longtable}
+}
+
+\subsection{Section 2: P/Invoke
+Surface}\label{section-2-pinvoke-surface}
+
+Confirm all unmanaged interoperability calls are restricted and target
+x64 architectures exclusively.
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}
+  >{\centering\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3846}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3077}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3077}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\centering
+Status
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Item
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Owner
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+{[} {]} & Confirm \texttt{kernel32.dll} \texttt{OpenProcess} restricts
+access flags to exactly
+\texttt{PROCESS\_QUERY\_INFORMATION\ \textbar{}\ PROCESS\_VM\_READ}.
+& \\
+{[} {]} & Confirm \texttt{kernel32.dll} \texttt{ReadProcessMemory} is
+wrapped in \texttt{try/catch} for \texttt{ERROR\_ACCESS\_DENIED}. & \\
+{[} {]} & Confirm \texttt{kernel32.dll} \texttt{VirtualQueryEx}
+correctly sizes the \texttt{MEMORY\_BASIC\_INFORMATION64} struct for x64
+targets. & \\
+{[} {]} & Confirm \texttt{yara.dll} exports are strictly bound to
+\texttt{yara64.dll} conventions. & \\
+\end{longtable}
+}
+
+\subsection{Section 3: SQL
+Parameterization}\label{section-3-sql-parameterization}
+
+Confirm that all SQL queries use parameterized arguments and zero string
+concatenation exists in data access layers.
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}
+  >{\centering\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3846}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3077}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3077}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\centering
+Status
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Item
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Owner
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+{[} {]} & Verify \texttt{CveRepository.UpsertCve()} utilizes
+\texttt{SqliteParameter} for all bound fields. & \\
+{[} {]} & Verify \texttt{CveRepository.SearchCves()} handles
+\texttt{LIKE} clauses securely (\texttt{\$"\{keyword\}\%"} bound as
+parameter, not interpolated into SQL string). & \\
+{[} {]} & Verify \texttt{CveRepository.UpsertCheckpoint()} securely
+passes the numeric ID. & \\
+{[} {]} & Run Roslyn \texttt{CA2100} analyzer. Confirm 0 warnings/errors
+for SQL injection vulnerabilities. & \\
+\end{longtable}
+}
+
+\subsection{Section 4: Crypto
+Primitives}\label{section-4-crypto-primitives}
+
+Confirm that only approved Cryptography Next Generation (CNG) primitives
+are used. Legacy CAPI is strictly forbidden.
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}
+  >{\centering\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3846}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3077}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3077}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\centering
+Status
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Item
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Owner
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+{[} {]} & Verify \texttt{HardwareTokenProviders} use \texttt{HKDF} from
+\texttt{System.Security.Cryptography.CngKey}. & \\
+{[} {]} & Verify all hash comparisons (e.g., manifest signatures) use
+\texttt{HMACSHA256}. & \\
+{[} {]} & Verify no usage of \texttt{MD5}, \texttt{SHA1}, \texttt{DES},
+or \texttt{RC4} exists anywhere in the codebase. & \\
+{[} {]} & Verify \texttt{NvdPaginationEngine} pins TLS certificates
+(\texttt{api.nvd.nist.gov}) securely. & \\
+\end{longtable}
+}
+
+\subsection{Section 5: Attack Surface}\label{section-5-attack-surface}
+
+Confirm that all environmental interactions (EnvVars, Disk IO, Sockets)
+are accounted for and restricted.
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}
+  >{\centering\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3846}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3077}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3077}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\centering
+Status
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Item
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Owner
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+{[} {]} & \textbf{Env Vars:} Verify
+\texttt{VAXDRIVE\_HARDWARE\_TOKEN\_PROVIDER},
+\texttt{VAXDRIVE\_DB\_KEY}, \texttt{NVD\_API\_KEY},
+\texttt{VAXDRIVE\_BUILD\_KEY}, \texttt{VAXDRIVE\_UPDATE\_PATH},
+\texttt{VAXDRIVE\_SYSLOG\_HOST} are the \emph{only} external
+configuration vectors. & \\
+{[} {]} & \textbf{Disk IO:} Verify agent only writes to the VaxDrive USB
+volume (\texttt{VAXDRIVE\_ROOT}) and the ephemeral OS \texttt{\%TEMP\%}
+dir. No writes to \texttt{C:\textbackslash{}Windows}. & \\
+{[} {]} & \textbf{Sockets (Listening):} Verify \texttt{TopologyMap}
+relies solely on \emph{passive} PCAP captures. Zero listening TCP/UDP
+ports are opened by the agent. & \\
+{[} {]} & \textbf{Sockets (Egress):} Verify external outbound calls are
+restricted strictly to \texttt{api.nvd.nist.gov:443}. No telemetry, no
+cloud logging, no updates via internet. & \\
+\end{longtable}
+}
+
+
+
+\end{document}

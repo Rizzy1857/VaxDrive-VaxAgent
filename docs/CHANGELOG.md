@@ -1,4 +1,22 @@
+> Historical release claims below are unverified and superseded for operational use by the 2026-09-29 [security audit](SECURITY_AUDIT.md) and [remediation roadmap](ROADMAP.md). They are preserved as history, not acceptance evidence.
+
+## 2026-09-29 — Scope reduction and remediation baseline
+
+Reframed scope around retained evidence and remediation verification; documented 18 audit findings, entry points, staged implementation changes and release gates. Narrowed the compiled collector to operator-run local inventory; removed inactive CLI claims and corrected exit/root forwarding. Aligned .NET targets, CI and separate unsigned engineering bundles; retired service installation and replaced destructive USB preparation with verified non-destructive copy. Stopped tracking `.env` while preserving the local file. Windows execution, packet capture, signing, trust redesign and hardware qualification remain pending.
+
 # Changelog
+
+## Unreleased — source hardening in progress
+
+- Reduced the compiled collector to the local inventory profile and removed service, active network and experimental release surfaces.
+- Added bounded VAX1 import validation, low-trust provenance and changed-content duplicate detection.
+- Added a shared fail-closed definition-pack verifier with detached publisher signatures, validity and sequence checks.
+- Changed NVD synchronization to create review candidates; removed fabricated fallback definitions and local HMAC publication claims.
+- Added evidence schema 2 with retained inventory and explicit module outcomes.
+- Isolated each collector mutation under one overall deadline; failed and timed-out collectors cannot change returned evidence.
+- Pinned command collectors to Windows system executables with bounded output and cancellation process-tree cleanup.
+- Made result publication collision-safe and atomic through a flushed same-directory temporary file.
+- Aligned SDK, CI and engineering packaging contracts. Windows runtime verification and key provisioning remain pending.
 
 All notable changes to this project will be documented in this file.
 

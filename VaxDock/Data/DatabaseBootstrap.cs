@@ -48,5 +48,9 @@ public static class DatabaseBootstrap
         try { new SqliteCommand("ALTER TABLE Findings ADD COLUMN Suppressed INTEGER DEFAULT 0;", _longLivedConnection).ExecuteNonQuery(); } catch (SqliteException) { }
         try { new SqliteCommand("ALTER TABLE Findings ADD COLUMN SuppressReason TEXT;", _longLivedConnection).ExecuteNonQuery(); } catch (SqliteException) { }
         try { new SqliteCommand("ALTER TABLE Findings ADD COLUMN IgnoredUntil TEXT;", _longLivedConnection).ExecuteNonQuery(); } catch (SqliteException) { }
+        try { new SqliteCommand("ALTER TABLE Scans ADD COLUMN EvidenceSchemaVersion INTEGER NOT NULL DEFAULT 0;", _longLivedConnection).ExecuteNonQuery(); } catch (SqliteException) { }
+        try { new SqliteCommand("ALTER TABLE Scans ADD COLUMN EnvelopeTrust TEXT NOT NULL DEFAULT 'legacy-unknown';", _longLivedConnection).ExecuteNonQuery(); } catch (SqliteException) { }
+        try { new SqliteCommand("ALTER TABLE Scans ADD COLUMN SourceContentHash TEXT;", _longLivedConnection).ExecuteNonQuery(); } catch (SqliteException) { }
+        try { new SqliteCommand("ALTER TABLE Scans ADD COLUMN SourceFilename TEXT;", _longLivedConnection).ExecuteNonQuery(); } catch (SqliteException) { }
     }
 }

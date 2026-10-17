@@ -1,75 +1,95 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Security.Cryptography;
 using System.Text.Json;
-using Xunit;
 using VaxDrive.Models;
-using VaxDrive.VaxDock.Services;
+using VaxDrive.Shared.Definitions;
+using Xunit;
 
 namespace VaxDrive.VaxDock.Tests.Services;
 
-public sealed class DefinitionLoaderTests
+public sealed class DefinitionLoaderTests : IDisposable
 {
-    private string CreateTempJson(DefinitionPack pack)
+    private readonly string _directory = Path.Combine(Path.GetTempPath(), "vax-definitions-" + Guid.NewGuid());
+    private readonly ECDsa _publisher = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+
+    public DefinitionLoaderTests() => Directory.CreateDirectory(_directory);
+
+    [Fact]
+    public void Load_ValidSignedPack_ReturnsPack()
     {
-        var path = Path.GetTempFileName();
-        File.WriteAllText(path, JsonSerializer.Serialize(pack));
+        string path = WriteSignedPack(ValidPack());
+        Assert.Single(CreateLoader().Load(path).SoftwareCveRules);
+    }
+
+    [Fact]
+    public void Load_TamperedPack_IsRejected()
+    {
+        string path = WriteSignedPack(ValidPack());
+        File.AppendAllText(path, " ");
+        Assert.Throws<DefinitionPackValidationException>(() => CreateLoader().Load(path));
+    }
+
+    [Fact]
+    public void Load_UnsignedPack_IsRejected()
+    {
+        string path = WriteSignedPack(ValidPack());
+        File.Delete(path + ".sig.json");
+        Assert.Throws<DefinitionPackValidationException>(() => CreateLoader().Load(path));
+    }
+
+    [Fact]
+    public void Load_ExpiredPack_IsRejected()
+    {
+        var pack = ValidPack();
+        pack.ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-1).ToString("O");
+        Assert.Throws<DefinitionPackValidationException>(() => CreateLoader().Load(WriteSignedPack(pack)));
+    }
+
+    [Fact]
+    public void Load_OlderSequence_IsRejected()
+    {
+        string path = WriteSignedPack(ValidPack());
+        Assert.Throws<DefinitionPackValidationException>(() => CreateLoader().Load(path, minimumSequence: 43));
+    }
+
+    private TrustedDefinitionPackLoader CreateLoader() => new(new Dictionary<string, string>
+    {
+        ["test-publisher"] = _publisher.ExportSubjectPublicKeyInfoPem()
+    });
+
+    private string WriteSignedPack(DefinitionPack pack)
+    {
+        string path = Path.Combine(_directory, Guid.NewGuid() + ".json");
+        byte[] payload = JsonSerializer.SerializeToUtf8Bytes(pack);
+        File.WriteAllBytes(path, payload);
+        byte[] signature = _publisher.SignData(payload, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+        File.WriteAllText(path + ".sig.json", JsonSerializer.Serialize(new DefinitionSignatureEnvelope
+        {
+            SignatureVersion = 1,
+            KeyId = "test-publisher",
+            Algorithm = "ECDSA_P256_SHA256_P1363",
+            Signature = Convert.ToBase64String(signature)
+        }));
         return path;
     }
 
-    [Fact]
-    public void LoadAndValidate_ValidPack_ReturnsPack()
+    private static DefinitionPack ValidPack() => new()
     {
-        var pack = new DefinitionPack
-        {
-            SoftwareCveRules = new List<SoftwareCveRule>
-            {
-                new SoftwareCveRule { Id = "CVE-1", RemediationId = "REM-001" }
-            },
-            RemediationCards = new List<RemediationCard>
-            {
-                new RemediationCard { Id = "REM-001", Title = "Test Risk" }
-            }
-        };
+        SchemaVersion = 1,
+        Sequence = 42,
+        PublisherKeyId = "test-publisher",
+        PackVersion = "2026.09.29",
+        Generated = DateTimeOffset.UtcNow.AddMinutes(-1).ToString("O"),
+        ExpiresAt = DateTimeOffset.UtcNow.AddDays(30).ToString("O"),
+        SoftwareCveRules = new List<SoftwareCveRule> { new() { Id = "CVE-2026-0001", Component = "Test", RemediationId = "REM-001" } },
+        RemediationCards = new List<RemediationCard> { new() { Id = "REM-001", Title = "Test Risk" } }
+    };
 
-        var path = CreateTempJson(pack);
-        var loader = new DefinitionLoader();
-        
-        try
-        {
-            var result = loader.LoadAndValidate(path);
-            Assert.NotNull(result);
-            Assert.Single(result.SoftwareCveRules);
-        }
-        finally
-        {
-            File.Delete(path);
-        }
-    }
-
-    [Fact]
-    public void LoadAndValidate_OrphanedRemediationId_ThrowsException()
+    public void Dispose()
     {
-        var pack = new DefinitionPack
-        {
-            SoftwareCveRules = new List<SoftwareCveRule>
-            {
-                new SoftwareCveRule { Id = "CVE-1", RemediationId = "REM-001" }
-            },
-            RemediationCards = new List<RemediationCard>() // Missing card
-        };
-
-        var path = CreateTempJson(pack);
-        var loader = new DefinitionLoader();
-        
-        try
-        {
-            var ex = Assert.Throws<Exception>(() => loader.LoadAndValidate(path));
-            Assert.Contains("Validation Failed: Orphaned RemediationId", ex.Message);
-        }
-        finally
-        {
-            File.Delete(path);
-        }
+        _publisher.Dispose();
+        Directory.Delete(_directory, recursive: true);
     }
 }

@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using System.Linq;
-using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using VaxDrive.Models;
@@ -28,21 +27,20 @@ public partial class SyncedDefinitions : Window
         }
 
         var latestPackFile = new DirectoryInfo(localCacheDir)
-                            .GetFiles("*.json")
+                            .GetFiles("definitions_*.json")
                             .OrderByDescending(f => f.LastWriteTime)
                             .FirstOrDefault();
 
         if (latestPackFile == null)
         {
-            MessageBox.Show("No definition packs found in cache. Have you synced NVD yet?", "No Definitions", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show("No trusted definition packs are installed. NVD downloads are review candidates only.", "No Trusted Definitions", MessageBoxButton.OK, MessageBoxImage.Information);
             Close();
             return;
         }
 
         try
         {
-            string jsonContent = File.ReadAllText(latestPackFile.FullName);
-            var pack = JsonSerializer.Deserialize<DefinitionPack>(jsonContent);
+            var pack = new Services.DefinitionLoader().LoadAndValidate(latestPackFile.FullName);
 
             if (pack != null)
             {
@@ -52,12 +50,7 @@ public partial class SyncedDefinitions : Window
                 RulesList.ItemsSource = pack.SoftwareCveRules;
             }
         }
-        catch (JsonException ex)
-        {
-            MessageBox.Show($"Failed to load definitions: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
-            Close();
-        }
-        catch (IOException ex)
+        catch (Exception ex) when (ex is IOException || ex is VaxDrive.Shared.Definitions.DefinitionPackValidationException)
         {
             MessageBox.Show($"Failed to load definitions: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
             Close();

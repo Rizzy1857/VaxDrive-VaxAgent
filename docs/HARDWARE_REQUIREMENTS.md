@@ -1,41 +1,11 @@
-# Hardware Requirements
+# Hardware and platform qualification
 
-This document outlines the physical hardware requirements for deploying the VaxDrive ecosystem.
+Current source targets `net8.0-windows` for both applications, with WPF in Dock. No XP/net35 build target exists. Windows 7/XP, particular HMI models and hardware token brands are **not qualified by this audit**. Specify and validate exact Windows edition/build, architecture, runtime, privileges and application versions before publishing a support matrix.
 
-## Development Requirements
+Development needs a disposable Windows workstation/VM with a compatible SDK. Qualified field operation additionally needs approved removable media, adequate writable evidence capacity, an analyst workstation with protected storage, and a tested recovery path. Capacity, RAM and duration requirements must come from measured representative workloads; historic arbitrary minimums are not qualification evidence.
 
-What you need to build, test, and run VaxDrive today:
+An encrypted USB drive does not necessarily expose a cryptographic signing/derivation API. Current Kingston/IronKey adapters are stubs. Do not purchase hardware on the assumption that these integrations work. Confirm supported SDK, licensing, architectures, driver installation requirements, offline behavior and key non-exportability against a working prototype first.
 
-- **USB Flash Drive**: Any standard 16GB+ USB drive.
-- **Security Laptop**: Windows 10/11 machine running VaxDock (4GB+ RAM, 10GB storage).
-- **Npcap**: Version 1.60+ installed on the Security Laptop (required for SharpPcap if network discovery is enabled).
+The proposed baseline requires no packet-capture driver, HID emulator, OLED, or resident service. Existing PCAP paths need capture support on the machine running them, not merely on the Dock laptop; remove them from baseline or qualify separately. OS artifacts and any self-contained runtime extraction must be measured rather than described as zero footprint.
 
-## Target Scanned Machine (HMI / Engineering Station)
-
-The endpoints where VaxAgent.exe will execute:
-
-- **Target Support**: Windows 7 SP1+, Windows 10, Windows 11.
-- **Experimental Support**: Windows XP SP3 (`.NET 3.5` build).
-
-**Execution Profile**:
-- Network required: **NO**
-- Elevation required: **NO** (graceful fallback expected if UAC triggers)
-- Writes to host: **NO** (any artifacts are limited to normal OS execution telemetry)
-- Runtime install required: **NO** (self-contained binaries)
-- Launch Method: **Manual Execution** (Double-click `VaxAgent.exe` from the drive)
-
-## Production Recommendations
-
-For enterprise deployments on actual factory floors, the following are highly recommended:
-
-- **Hardware Encrypted USB**: Devices like IronKey S1000 or Kingston Vault Privacy 80 providing AES-256 XTS onboard encryption.
-- **Read-Only Deployment Mode**: Hardware or policy-level write protection on the `/engine` and `/definitions` partitions to prevent malware infection.
-- **Digitally Signed Binaries**: Code signing certificates for all executables.
-- **Asset Classification Configured**: Operator-defined criticality for accurate risk scoring.
-
-## Future Hardware Enhancements
-
-Concepts for future iterations of the platform:
-
-- Physical scan button (custom enclosure)
-- OLED status display for scan progress
+Media write protection must match the real layout: writable results and immutable engine/definitions cannot be guaranteed by an ordinary directory name or volume label. Validate hardware-enforced separation or use distinct distribution/evidence media.

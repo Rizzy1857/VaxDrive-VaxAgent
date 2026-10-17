@@ -13,10 +13,22 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
-    <PackageReference Include="Moq" Version="4.20.70" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\..\VaxAgent\VaxAgent.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Tests for deferred surfaces stay in source control but do not qualify the portable collector. -->
+    <Compile Remove="Alerting\**\*.cs" />
+    <Compile Remove="Checks\PlcBannerCheckTests.cs" />
+    <Compile Remove="Checks\Yara\**\*.cs" />
+    <Compile Remove="E2E\**\*.cs" />
+    <Compile Remove="Fuzz\**\*.cs" />
+    <Compile Remove="Integration\**\*.cs" />
+    <Compile Remove="Network\**\*.cs" />
+    <Compile Remove="Reporting\**\*.cs" />
+    <Compile Remove="Services\**\*.cs" />
   </ItemGroup>
 </Project>

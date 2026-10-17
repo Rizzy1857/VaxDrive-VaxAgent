@@ -1,12 +1,9 @@
 @echo off
-:: VaxDrive Target Payload Launcher
-:: This script is invoked by the ATtiny85 HID payload once the .vaxdrive marker is found.
+:: Operator-run VaxDrive collector launcher.
+:: The executable receives the media root explicitly and returns its real status.
 
-:: Provide fallback hardware token provider for testing
-set VAXDRIVE_HARDWARE_TOKEN_PROVIDER=MOCK
+"%~dp0VaxAgent.exe" --scan "%~dp0"
+set "VAXDRIVE_EXIT=%ERRORLEVEL%"
 
-:: Execute VaxAgent directly so errors are visible (removed 'start ""')
-"%~dp0VaxAgent.exe" --scan
-pause
-
-exit
+if not "%VAXDRIVE_EXIT%"=="0" pause
+exit /b %VAXDRIVE_EXIT%

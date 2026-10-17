@@ -3,38 +3,25 @@ name: VaxDrive CI
 on: [push, pull_request]
 
 jobs:
-  build-agent-net8:
+  build-test-package:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '8.0.x' }
-      - run: dotnet build VaxAgent/VaxAgent.csproj -f net8.0 -c Release
-      - run: dotnet publish VaxAgent/VaxAgent.csproj -f net8.0 -c Release -r win-x64 --self-contained
-
-  build-agent-net35:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: dotnet build VaxAgent/VaxAgent.csproj -f net35 -c Release
-
-  build-dock:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with: { dotnet-version: '8.0.x' }
-      - run: dotnet build VaxDock/VaxDock.csproj -c Release
-
-  test:
-    runs-on: windows-latest
-    needs: [build-agent-net8, build-dock]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with: { dotnet-version: '8.0.x' }
-      - run: dotnet test Tests/VaxAgent.Tests/VaxAgent.Tests.csproj --logger trx
-      - run: dotnet test Tests/VaxDock.Tests/VaxDock.Tests.csproj --logger trx
+      - run: dotnet restore Tests/VaxAgent.Tests/VaxAgent.Tests.csproj
+      - run: dotnet restore Tests/VaxDock.Tests/VaxDock.Tests.csproj
+      - run: dotnet build VaxAgent/VaxAgent.csproj -c Release --no-restore
+      - run: dotnet build VaxDock/VaxDock.csproj -c Release --no-restore
+      - run: dotnet test Tests/VaxAgent.Tests/VaxAgent.Tests.csproj -c Release --no-restore --logger trx
+      - run: dotnet test Tests/VaxDock.Tests/VaxDock.Tests.csproj -c Release --no-restore --logger trx
+      - shell: pwsh
+        run: ./scripts/build_release.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vaxdrive-engineering-bundles
+          path: artifacts/release
+          if-no-files-found: error
 
   secret-scan:
     runs-on: ubuntu-latest

@@ -1,0 +1,508 @@
+\newpage
+\appendix
+% --- ONBOARDING & SENIOR ENGINEER TRAPS ---
+\section{VaxDrive Developer
+Onboarding}\label{vaxdrive-developer-onboarding}
+
+Welcome to the VaxDrive ecosystem! This guide will systematically orient
+you to the project's unique constraints, physical hardware integration,
+and the overarching architecture required for Operating Technology (OT)
+deployments.
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsection{1. Core Philosophy}\label{core-philosophy}
+
+Developing for heavy industry (Power Plants, Manufacturing, Utilities)
+requires a completely different mindset than developing for the modern
+web.
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \textbf{Air-Gapped First}: We assume absolute zero internet
+  connectivity. No cloud APIs, no external telemetry, no remote crash
+  reporting.
+\item
+  \textbf{Zero Installation}: HMIs (Human Machine Interfaces) are highly
+  regulated. You cannot run traditional installers. The
+  \texttt{VaxAgent} must execute strictly from the USB \texttt{VAXDRIVE}
+  volume and leave absolutely no footprint behind.
+\item
+  \textbf{No ORMs or UI Magic}: We use raw parameterized SQL (via
+  \texttt{Microsoft.Data.Sqlite}) in \texttt{VaxDock}. This provides
+  absolute control over memory performance and lock contention via
+  SQLite's WAL mode. We do not use Entity Framework.
+\end{enumerate}
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsection{2. System Architecture}\label{system-architecture}
+
+The VaxDrive system is composed of three interconnected nodes, each
+handling a distinct phase of the pipeline:
+
+\subsubsection{Node A: Hardware Path (ATtiny85
+Emulator)}\label{node-a-hardware-path-attiny85-emulator}
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Role}: Bypasses dead Windows AutoRun features on modern
+  operating systems.
+\item
+  \textbf{Mechanism}: Plugs in as a fake USB keyboard, waits 3 seconds,
+  opens the \texttt{Win+R} dialog, and types a raw \texttt{cmd} loop.
+\item
+  \textbf{Execution}: The loop scans drives \texttt{D:} through
+  \texttt{Z:} searching for a \texttt{.vaxdrive} marker file. When it
+  finds it, it silently launches the agent payload.
+\end{itemize}
+
+\subsubsection{Node B: VaxAgent (C\# Console
+Payload)}\label{node-b-vaxagent-c-console-payload}
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Role}: Gathers vulnerabilities, network data, and processes
+  from the target machine.
+\item
+  \textbf{Mechanism}: Dual-targeted for both modern (\texttt{net8.0})
+  and legacy (\texttt{net3.5} for Windows XP/7) platforms. It performs
+  non-intrusive WMI queries, pure registry reads, and passive
+  \texttt{SharpPcap} ARP sweeps.
+\item
+  \textbf{Output}: Generates a strictly structured \texttt{.vax} JSON
+  payload, encrypts it using \texttt{AES-256-GCM}, signs it with an
+  \texttt{HMAC-SHA256} key, and writes it back to the physical USB
+  drive.
+\end{itemize}
+
+\subsubsection{Node C: VaxDock (C\# WPF
+Analyzer)}\label{node-c-vaxdock-c-wpf-analyzer}
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Role}: The secure air-gapped analyst workstation that ingests
+  the payloads.
+\item
+  \textbf{Mechanism}: Decrypts the \texttt{.vax} files, validates the
+  cryptographic signatures to ensure the payload hasn't been tampered
+  with, and logs the findings into a centralized SQLite database for
+  historical reporting and cadence alerts.
+\end{itemize}
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsection{3. Directory Layout}\label{directory-layout}
+
+\begin{itemize}
+\tightlist
+\item
+  \texttt{/VaxAgent}: The deployment payload (Dual Target).
+\item
+  \texttt{/VaxDock}: The WPF Analyst application.
+\item
+  \texttt{/Models}: Shared domain definitions (CVE schemas, Finding
+  statuses).
+\item
+  \texttt{/Hardware}: The ATtiny85 C++ sketches and the batch script
+  launchers.
+\item
+  \texttt{/Tests}: xUnit suites validating the cryptography and OT
+  network parsers.
+\item
+  \texttt{/scripts}: PowerShell and Bash automation for building
+  production releases.
+\item
+  \texttt{/docs}: Central repository for architectural decisions.
+\end{itemize}
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsection{4. Critical Reading}\label{critical-reading}
+
+\begin{quote}
+{[}!IMPORTANT{]}\\
+\textbf{Mandatory Reading}: Before writing a single line of code, must
+read
+\href{file:///Users/rizzy/Documents/GitHub/VaxDrive-VaxAgent/docs/SENIOR_ENGINEER_TRAPS.md}{\texttt{/docs/SENIOR\_ENGINEER\_TRAPS.md}}.\\
+It contains hard-learned, real-world lessons about SQLite concurrency,
+WPF threading, and OT network fragility (e.g., why you never send write
+PDUs to a 1990s Siemens PLC).
+\end{quote}
+
+
+% --- HARDWARE REQUIREMENTS ---
+\section{Hardware Requirements}\label{hardware-requirements}
+
+This document outlines the physical hardware requirements for deploying
+the VaxDrive ecosystem.
+
+\subsection{Development Requirements}\label{development-requirements}
+
+What you need to build, test, and run VaxDrive today:
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{USB Flash Drive}: Any standard 16GB+ USB drive.
+\item
+  \textbf{Security Laptop}: Windows 10/11 machine running VaxDock (4GB+
+  RAM, 10GB storage).
+\item
+  \textbf{Npcap}: Version 1.60+ installed on the Security Laptop
+  (required for SharpPcap if network discovery is enabled).
+\end{itemize}
+
+\subsection{Target Scanned Machine (HMI / Engineering
+Station)}\label{target-scanned-machine-hmi-engineering-station}
+
+The endpoints where VaxAgent.exe will execute:
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Target Support}: Windows 7 SP1+, Windows 10, Windows 11.
+\item
+  \textbf{Experimental Support}: Windows XP SP3 (\texttt{.NET\ 3.5}
+  build).
+\end{itemize}
+
+\textbf{Execution Profile}: - Network required: \textbf{NO} - Elevation
+required: \textbf{NO} (graceful fallback expected if UAC triggers) -
+Writes to host: \textbf{NO} (any artifacts are limited to normal OS
+execution telemetry) - Runtime install required: \textbf{NO}
+(self-contained binaries) - Launch Method: \textbf{Manual Execution}
+(Double-click \texttt{VaxAgent.exe} from the drive)
+
+\subsection{Production
+Recommendations}\label{production-recommendations}
+
+For enterprise deployments on actual factory floors, the following are
+highly recommended:
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Hardware Encrypted USB}: Devices like IronKey S1000 or
+  Kingston Vault Privacy 80 providing AES-256 XTS onboard encryption.
+\item
+  \textbf{Read-Only Deployment Mode}: Hardware or policy-level write
+  protection on the \texttt{/engine} and \texttt{/definitions}
+  partitions to prevent malware infection.
+\item
+  \textbf{Digitally Signed Binaries}: Code signing certificates for all
+  executables.
+\item
+  \textbf{Asset Classification Configured}: Operator-defined criticality
+  for accurate risk scoring.
+\end{itemize}
+
+\subsection{Future Hardware
+Enhancements}\label{future-hardware-enhancements}
+
+Concepts for future iterations of the platform:
+
+\begin{itemize}
+\tightlist
+\item
+  Physical scan button (custom enclosure)
+\item
+  OLED status display for scan progress
+\end{itemize}
+
+
+% --- INCIDENT RESPONSE RUNBOOK ---
+\section{Incident Response Runbook}\label{incident-response-runbook}
+
+This runbook outlines the required immediate actions when the VaxDrive
+agent detects anomalous or malicious activity on the factory floor.
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsection{Scenario 1: YARA Hit
+Detected}\label{scenario-1-yara-hit-detected}
+
+\textbf{Trigger:} The Operator Console displays a YARA hit count greater
+than 0, or an alert log contains
+\texttt{CEF:0\textbar{}...\textbar{}YaraMatch}. \textbf{Symptoms:} The
+agent has found a known malware pattern (e.g., Industroyer2, Triton) in
+the active memory of a running process on the factory computer.
+\textbf{Immediate Actions:} - {[} {]} Do NOT reboot the computer or
+unplug the network cable immediately, as memory forensics may be lost. -
+{[} {]} Take a photo of the Operator Console showing the ``last rule
+name''. - {[} {]} Retrieve the latest HTML report from the
+\texttt{reports\textbackslash{}} folder to identify the specific Process
+ID (PID) that was flagged. \textbf{Escalation:} Call the Level 3
+Security Operations Center (SOC) immediately. Read them the rule name
+and PID. Stand by to physically isolate the machine if directed.
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsection{Scenario 2: Hardware Token
+Failure}\label{scenario-2-hardware-token-failure}
+
+\textbf{Trigger:} The agent service repeatedly stops, or the Operator
+Console shows \texttt{{[}FATAL\ ERROR{]}\ Hardware\ token\ unavailable}.
+\textbf{Symptoms:} The cryptographic hardware token (Kingston/IronKey)
+was removed, damaged, or its PIN was locked due to too many failed
+attempts. \textbf{Immediate Actions:} - {[} {]} Verify the hardware
+token is firmly plugged into a working USB port. - {[} {]} Restart the
+\texttt{VaxDriveAgent} service in \texttt{services.msc}. - {[} {]} If
+the service immediately stops again, check the
+\texttt{logs\textbackslash{}} folder for an HMAC audit entry citing
+token failure. \textbf{Escalation:} Do not attempt to format or guess
+the PIN of the hardware token. Return the token and the VaxDrive USB to
+the engineering team for a physical replacement.
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsection{Scenario 3: Update Tamper
+Detected}\label{scenario-3-update-tamper-detected}
+
+\textbf{Trigger:} The \texttt{logs\textbackslash{}} folder contains an
+entry reading:
+\texttt{{[}HMAC\_AUDIT{]}\ \textbar{}\ TamperAlert\ \textbar{}\ Hash\ mismatch\ on\ file...\ Aborting\ update.}
+\textbf{Symptoms:} Someone or something altered the update files in the
+\texttt{updates\textbackslash{}} folder. The file hashes no longer match
+the digitally signed manifest. \textbf{Immediate Actions:} - {[} {]}
+Delete all contents inside the \texttt{updates\textbackslash{}} folder
+immediately. - {[} {]} Ensure the physical write-protect switch on the
+VaxDrive USB is currently set to ON (Read-Only). - {[} {]} Generate a
+fresh HTML report using the Operator Console \texttt{{[}R{]}} key to
+ensure the system is clean. \textbf{Escalation:} Provide the tamper
+audit log to the factory IT manager. A tampered update implies either a
+corrupted USB transfer or an active insider threat attempting to poison
+the agent.
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsection{Scenario 4: NVD Sync
+Anomaly}\label{scenario-4-nvd-sync-anomaly}
+
+\textbf{Trigger:} The HTML report highlights a CVE delta, or an alert is
+generated for an ``Anomalous Shift''. \textbf{Symptoms:} A vulnerability
+severity score for a discovered asset suddenly increased by more than
+3.0 points overnight. \textbf{Immediate Actions:} - {[} {]} Open the
+HTML report and locate the ``CVE Severity Deltas'' table. - {[} {]}
+Identify the \texttt{CVE\ ID} and the specific factory asset (MAC/IP
+address) it impacts. - {[} {]} Check if the asset is currently in active
+production or undergoing maintenance. \textbf{Escalation:} Contact the
+plant engineering lead. Provide the CVE ID and the IP address. A jump of
+\textgreater{} 3.0 usually indicates a theoretical vulnerability was
+just weaponized in the wild, requiring emergency patching.
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsection{Scenario 5: Agent Fails Self-Integrity
+Check}\label{scenario-5-agent-fails-self-integrity-check}
+
+\textbf{Trigger:} The agent refuses to start entirely, logging
+\texttt{IntegrityCheckFailed} to the console or flat file.
+\textbf{Symptoms:} The core \texttt{VaxAgent.exe} binary no longer
+matches its own digital signature. The file has been corrupted or
+maliciously modified by a virus on the factory computer.
+\textbf{Immediate Actions:} - {[} {]} Unplug the VaxDrive USB
+immediately. - {[} {]} Assume the factory computer is compromised by a
+self-replicating virus (like Stuxnet). - {[} {]} Do not plug the
+VaxDrive USB into any other computer on the network.
+\textbf{Escalation:} Call the SOC and declare a potential host
+compromise. The engineering team must physically wipe and re-image the
+VaxDrive USB from a secure, clean terminal.
+
+
+% --- HARDENING CHECKLIST ---
+\section{VaxDrive OT Agent - Hardening
+Checklist}\label{vaxdrive-ot-agent---hardening-checklist}
+
+This checklist must be completed by the designated security operator
+prior to any production deployment in a Level 2/Level 3 OT environment.
+Check each item to confirm compliance and sign the owner column.
+
+\subsection{Section 1: SecureString
+Audit}\label{section-1-securestring-audit}
+
+Confirm that all hardware token bytes and cryptographic keys touching
+the managed heap are pinned and securely zeroized.
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}
+  >{\centering\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3846}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3077}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3077}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\centering
+Status
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Item
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Owner
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+{[} {]} & Verify \texttt{KingstonTokenProvider.GetCryptographicToken()}
+uses \texttt{GCHandle.Alloc(...,\ GCHandleType.Pinned)}. & \\
+{[} {]} & Verify \texttt{KingstonTokenProvider} zeros the raw unmanaged
+byte array (\texttt{Array.Clear}) before releasing the GC pin. & \\
+{[} {]} & Verify \texttt{IronKeyTokenProvider.GetCryptographicToken()}
+frees the COM BSTR (\texttt{Marshal.ZeroFreeBSTR}) in a \texttt{finally}
+block. & \\
+{[} {]} & Verify \texttt{AgentBootstrap} clears \texttt{SecureString}
+references when the \texttt{WM\_DEVICECHANGE} (USB eject) event fires.
+& \\
+\end{longtable}
+}
+
+\subsection{Section 2: P/Invoke
+Surface}\label{section-2-pinvoke-surface}
+
+Confirm all unmanaged interoperability calls are restricted and target
+x64 architectures exclusively.
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}
+  >{\centering\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3846}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3077}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3077}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\centering
+Status
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Item
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Owner
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+{[} {]} & Confirm \texttt{kernel32.dll} \texttt{OpenProcess} restricts
+access flags to exactly
+\texttt{PROCESS\_QUERY\_INFORMATION\ \textbar{}\ PROCESS\_VM\_READ}.
+& \\
+{[} {]} & Confirm \texttt{kernel32.dll} \texttt{ReadProcessMemory} is
+wrapped in \texttt{try/catch} for \texttt{ERROR\_ACCESS\_DENIED}. & \\
+{[} {]} & Confirm \texttt{kernel32.dll} \texttt{VirtualQueryEx}
+correctly sizes the \texttt{MEMORY\_BASIC\_INFORMATION64} struct for x64
+targets. & \\
+{[} {]} & Confirm \texttt{yara.dll} exports are strictly bound to
+\texttt{yara64.dll} conventions. & \\
+\end{longtable}
+}
+
+\subsection{Section 3: SQL
+Parameterization}\label{section-3-sql-parameterization}
+
+Confirm that all SQL queries use parameterized arguments and zero string
+concatenation exists in data access layers.
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}
+  >{\centering\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3846}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3077}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3077}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\centering
+Status
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Item
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Owner
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+{[} {]} & Verify \texttt{CveRepository.UpsertCve()} utilizes
+\texttt{SqliteParameter} for all bound fields. & \\
+{[} {]} & Verify \texttt{CveRepository.SearchCves()} handles
+\texttt{LIKE} clauses securely (\texttt{\$"\{keyword\}\%"} bound as
+parameter, not interpolated into SQL string). & \\
+{[} {]} & Verify \texttt{CveRepository.UpsertCheckpoint()} securely
+passes the numeric ID. & \\
+{[} {]} & Run Roslyn \texttt{CA2100} analyzer. Confirm 0 warnings/errors
+for SQL injection vulnerabilities. & \\
+\end{longtable}
+}
+
+\subsection{Section 4: Crypto
+Primitives}\label{section-4-crypto-primitives}
+
+Confirm that only approved Cryptography Next Generation (CNG) primitives
+are used. Legacy CAPI is strictly forbidden.
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}
+  >{\centering\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3846}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3077}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3077}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\centering
+Status
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Item
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Owner
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+{[} {]} & Verify \texttt{HardwareTokenProviders} use \texttt{HKDF} from
+\texttt{System.Security.Cryptography.CngKey}. & \\
+{[} {]} & Verify all hash comparisons (e.g., manifest signatures) use
+\texttt{HMACSHA256}. & \\
+{[} {]} & Verify no usage of \texttt{MD5}, \texttt{SHA1}, \texttt{DES},
+or \texttt{RC4} exists anywhere in the codebase. & \\
+{[} {]} & Verify \texttt{NvdPaginationEngine} pins TLS certificates
+(\texttt{api.nvd.nist.gov}) securely. & \\
+\end{longtable}
+}
+
+\subsection{Section 5: Attack Surface}\label{section-5-attack-surface}
+
+Confirm that all environmental interactions (EnvVars, Disk IO, Sockets)
+are accounted for and restricted.
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}
+  >{\centering\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3846}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3077}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3077}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\centering
+Status
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Item
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Owner
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+{[} {]} & \textbf{Env Vars:} Verify
+\texttt{VAXDRIVE\_HARDWARE\_TOKEN\_PROVIDER},
+\texttt{VAXDRIVE\_DB\_KEY}, \texttt{NVD\_API\_KEY},
+\texttt{VAXDRIVE\_BUILD\_KEY}, \texttt{VAXDRIVE\_UPDATE\_PATH},
+\texttt{VAXDRIVE\_SYSLOG\_HOST} are the \emph{only} external
+configuration vectors. & \\
+{[} {]} & \textbf{Disk IO:} Verify agent only writes to the VaxDrive USB
+volume (\texttt{VAXDRIVE\_ROOT}) and the ephemeral OS \texttt{\%TEMP\%}
+dir. No writes to \texttt{C:\textbackslash{}Windows}. & \\
+{[} {]} & \textbf{Sockets (Listening):} Verify \texttt{TopologyMap}
+relies solely on \emph{passive} PCAP captures. Zero listening TCP/UDP
+ports are opened by the agent. & \\
+{[} {]} & \textbf{Sockets (Egress):} Verify external outbound calls are
+restricted strictly to \texttt{api.nvd.nist.gov:443}. No telemetry, no
+cloud logging, no updates via internet. & \\
+\end{longtable}
+}
+
+

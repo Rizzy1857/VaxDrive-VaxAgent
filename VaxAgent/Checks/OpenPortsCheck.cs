@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.IO;
 using System.Threading;
 using VaxDrive.Models;
@@ -15,25 +14,15 @@ public sealed class OpenPortsCheck : ICheck
     {
         try
         {
-            var startInfo = new ProcessStartInfo
-            {
-                FileName = "netstat.exe",
-                Arguments = "-ano",
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                CreateNoWindow = true
-            };
-
-            using Process? process = Process.Start(startInfo);
-            if (process == null) return CheckResult.Failed("netstat.exe failed to start.");
-
-            using StreamReader reader = process.StandardOutput;
-            string output = reader.ReadToEnd();
-            process.WaitForExit();
+            string output = TrustedSystemProcess.Run("netstat.exe", "-ano", ct);
 
             ParseNetstatOutput(output, context);
 
             return CheckResult.Ok();
+        }
+        catch (OperationCanceledException)
+        {
+            return CheckResult.Failed("Open-port collection was cancelled.");
         }
         catch (Exception ex)
         {

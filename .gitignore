@@ -24,7 +24,9 @@ bld/
 .idea/
 
 # VaxDrive specific
+.env
 *.vax
+artifacts/
 deploy_payload/
 updates_staging/
 *.flag

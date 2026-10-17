@@ -1,53 +1,53 @@
-# VaxDrive OT Agent - Hardening Checklist
+# Release hardening and validation gates
 
-This checklist must be completed by the designated security operator prior to any production deployment in a Level 2/Level 3 OT environment. Check each item to confirm compliance and sign the owner column.
+2026-09-29. **All gates are unverified/open.** Checkboxes are not evidence by themselves. For each gate record commit, exact artifact hash, environment, command/test, result, reviewer and residual risk. Map failures to [SECURITY_AUDIT](SECURITY_AUDIT.md). A waiver cannot convert an unimplemented security boundary into a supported feature.
 
-## Section 1: SecureString Audit
-Confirm that all hardware token bytes and cryptographic keys touching the managed heap are pinned and securely zeroized.
+## G0 — Reproducible supply chain
 
-| Status | Item | Owner |
-|:---:|:---|:---|
-| [ ] | Verify `KingstonTokenProvider.GetCryptographicToken()` uses `GCHandle.Alloc(..., GCHandleType.Pinned)`. | |
-| [ ] | Verify `KingstonTokenProvider` zeros the raw unmanaged byte array (`Array.Clear`) before releasing the GC pin. | |
-| [ ] | Verify `IronKeyTokenProvider.GetCryptographicToken()` frees the COM BSTR (`Marshal.ZeroFreeBSTR`) in a `finally` block. | |
-| [ ] | Verify `AgentBootstrap` clears `SecureString` references when the `WM_DEVICECHANGE` (USB eject) event fires. | |
+- [ ] Clean supported Windows build, both test projects and packaged CLI pass with one pinned SDK/target matrix.
+- [ ] Native-command failures, absent outputs and placeholder binaries fail packaging; code signing and publisher verification are demonstrated on the shipped bytes.
+- [ ] SBOM covers transitive/native dependencies; current advisory scan and full-history secret scan have reviewed results. Tracked key exposure is classified and used keys rotated.
+- [ ] Release includes no development keys, test-only MOCK providers, fake parsers, or unapproved executable content.
 
-## Section 2: P/Invoke Surface
-Confirm all unmanaged interoperability calls are restricted and target x64 architectures exclusively.
+## G1 — Operational containment
 
-| Status | Item | Owner |
-|:---:|:---|:---|
-| [ ] | Confirm `kernel32.dll` `OpenProcess` restricts access flags to exactly `PROCESS_QUERY_INFORMATION | PROCESS_VM_READ`. | |
-| [ ] | Confirm `kernel32.dll` `ReadProcessMemory` is wrapped in `try/catch` for `ERROR_ACCESS_DENIED`. | |
-| [ ] | Confirm `kernel32.dll` `VirtualQueryEx` correctly sizes the `MEMORY_BASIC_INFORMATION64` struct for x64 targets. | |
-| [ ] | Confirm `yara.dll` exports are strictly bound to `yara64.dll` conventions. | |
+- [ ] Baseline packet capture shows no agent-originated traffic, including DNS/syslog; no driver/service install or intentional host configuration write occurs.
+- [ ] Operator invocation, privilege requirements and all intentional/OS-generated artifacts are documented on each qualified platform.
+- [ ] Global deadline and cancellation tests prove no late result mutation or surviving child process; disk-full, read-only media and surprise removal return explicit failure/partial states.
+- [ ] Trusted executable resolution rejects current-directory/PATH lookalikes. Root containment rejects sibling-prefix, traversal, rooted, UNC and reparse cases before any write.
+- [ ] Experimental network profiles, if present, require explicit targets and separately approved lab traffic/impact evidence.
 
-## Section 3: SQL Parameterization
-Confirm that all SQL queries use parameterized arguments and zero string concatenation exists in data access layers.
+## G2 — Trust and hostile inputs
 
-| Status | Item | Owner |
-|:---:|:---|:---|
-| [ ] | Verify `CveRepository.UpsertCve()` utilizes `SqliteParameter` for all bound fields. | |
-| [ ] | Verify `CveRepository.SearchCves()` handles `LIKE` clauses securely (`$"{keyword}%"` bound as parameter, not interpolated into SQL string). | |
-| [ ] | Verify `CveRepository.UpsertCheckpoint()` securely passes the numeric ID. | |
-| [ ] | Run Roslyn `CA2100` analyzer. Confirm 0 warnings/errors for SQL injection vulnerabilities. | |
+- [ ] Unknown drive/issuer cannot self-enroll. Key custody, backup, rotation, revocation and recovery are exercised; no target can decrypt historical evidence under the chosen design.
+- [ ] Definitions are authenticated at every consumer; wrong-key, tamper, expiry and rollback tests produce unavailable assessment, not clean status.
+- [ ] Envelope tests cover magic/version/length boundaries, truncation, bit flips, wrong keys, unsupported algorithms and malformed authenticated JSON. Legacy trust is visibly distinct.
+- [ ] File bytes/count/depth/time and record/string bounds apply before expensive allocation; hostile tree, sparse file and reparse-point tests stay within approved limits.
+- [ ] Missing required fields cannot be supplied by model defaults. Duplicate IDs with changed payloads and implausible timestamps are handled explicitly.
+- [ ] Quarantine evidence has content identity and failure reason, controlled retention and no automatic execution/opening.
+- [ ] If updates remain, exact-byte publisher signatures, all-file verification, protected staging, anti-rollback and interruption recovery pass; flag files alone cannot authorize activation.
 
-## Section 4: Crypto Primitives
-Confirm that only approved Cryptography Next Generation (CNG) primitives are used. Legacy CAPI is strictly forbidden.
+## G3 — Assessment and workflow correctness
 
-| Status | Item | Owner |
-|:---:|:---|:---|
-| [ ] | Verify `HardwareTokenProviders` use `HKDF` from `System.Security.Cryptography.CngKey`. | |
-| [ ] | Verify all hash comparisons (e.g., manifest signatures) use `HMACSHA256`. | |
-| [ ] | Verify no usage of `MD5`, `SHA1`, `DES`, or `RC4` exists anywhere in the codebase. | |
-| [ ] | Verify `NvdPaginationEngine` pins TLS certificates (`api.nvd.nist.gov`) securely. | |
+- [ ] Complete inventory survives scan→encrypt→import→reassessment; unsupported or failed modules remain visible and do not count as success.
+- [ ] Adjudicated positive/negative/unknown CVE fixtures cover version boundaries, patch applicability and configuration logic; no fabricated CVEs/ranges remain.
+- [ ] Repeated, stale and out-of-order scans cannot inflate current findings or regress LastSeen; unavailable evidence cannot imply remediation.
+- [ ] Exceptions resurface automatically at expiry; recurrence reopens review; verification references adequate later evidence and a reviewer.
+- [ ] Source advisory, evidence, matcher and intelligence versions explain every finding and remediation card.
+- [ ] Sync tests cover pagination, rate limiting, cancellation, missing metrics, partial failure and atomic checkpoint/pack publication.
 
-## Section 5: Attack Surface
-Confirm that all environmental interactions (EnvVars, Disk IO, Sockets) are accounted for and restricted.
+## G4 — Analyst workstation and output
 
-| Status | Item | Owner |
-|:---:|:---|:---|
-| [ ] | **Env Vars:** Verify `VAXDRIVE_HARDWARE_TOKEN_PROVIDER`, `VAXDRIVE_DB_KEY`, `NVD_API_KEY`, `VAXDRIVE_BUILD_KEY`, `VAXDRIVE_UPDATE_PATH`, `VAXDRIVE_SYSLOG_HOST` are the *only* external configuration vectors. | |
-| [ ] | **Disk IO:** Verify agent only writes to the VaxDrive USB volume (`VAXDRIVE_ROOT`) and the ephemeral OS `%TEMP%` dir. No writes to `C:\Windows`. | |
-| [ ] | **Sockets (Listening):** Verify `TopologyMap` relies solely on *passive* PCAP captures. Zero listening TCP/UDP ports are opened by the agent. | |
-| [ ] | **Sockets (Egress):** Verify external outbound calls are restricted strictly to `api.nvd.nist.gov:443`. No telemetry, no cloud logging, no updates via internet. | |
+- [ ] Concurrent import/UI/export tests pass with operation-scoped DB connections and bounded writers; failed migrations are visible and recoverable.
+- [ ] Storage ACLs, encryption claims, WAL/backups, retention and restore are verified. Wrong/no-key reads fail wherever encryption is claimed.
+- [ ] Every exported cell/string handles formula, delimiter, quote, CR/LF and HTML injection cases in supported viewers.
+- [ ] Logs avoid secrets and bound untrusted strings; output authenticity labels match actual verification. Failure to write audit data is visible.
+
+## G5 — Qualification and release decision
+
+- [ ] True packaged end-to-end test: collect known lab inventory → import → explain findings → record action → rescan → verify closure → export and restore backup.
+- [ ] Representative performance/endpoint-impact budgets and results are recorded; no unsupported “90 seconds” or legacy compatibility claims remain.
+- [ ] Tests cannot pass by swallowing platform exceptions or asserting only on mocks. Platform skips are explicit and leave qualification pending.
+- [ ] Security reviewer retests every relevant entry point; plant owner approves the exact pilot profile/hardware/artifact.
+
+Unit tests establish contracts; Windows integration tests establish OS behavior; package tests establish shipped behavior; lab/plant qualification establishes operational suitability. None replaces the others. No such runtime qualification was performed in the September source audit.

@@ -6,7 +6,6 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <PublishSingleFile>true</PublishSingleFile>
-    <SelfContained>true</SelfContained>
   </PropertyGroup>
 
   <ItemGroup>
@@ -16,17 +15,20 @@
   <ItemGroup>
     <!-- Shared models via file linking to support dual targeting without a separate netstandard library -->
     <Compile Include="..\Models\**\*.cs" Link="Models\%(RecursiveDir)%(Filename)%(Extension)" />
-    <!-- Shared data services -->
-    <Compile Include="..\VaxDock\Data\CveRepository.cs" Link="Data\CveRepository.cs" />
-    <Compile Include="..\VaxDock\Services\Nvd\NvdPaginationEngine.cs" Link="Services\Nvd\NvdPaginationEngine.cs" />
-    <Compile Include="..\VaxDock\Services\Nvd\SeverityDeltaComputer.cs" Link="Services\Nvd\SeverityDeltaComputer.cs" />
+    <Compile Include="..\Shared\Definitions\**\*.cs" Link="Shared\Definitions\%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- Deferred/experimental surfaces are intentionally excluded from the portable collector. -->
+    <Compile Remove="Alerting\**\*.cs" />
+    <Compile Remove="Checks\PlcBannerCheck.cs" />
+    <Compile Remove="Checks\Yara\**\*.cs" />
+    <Compile Remove="Cli\OperatorConsole.cs" />
+    <Compile Remove="Crypto\HardwareToken\**\*.cs" />
+    <Compile Remove="Network\**\*.cs" />
+    <Compile Remove="Reporting\**\*.cs" />
+    <Compile Remove="Services\**\*.cs" />
+    <Compile Remove="Startup\**\*.cs" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="System.Management" Version="8.0.0" />
-    <PackageReference Include="SharpPcap" Version="6.2.5" />
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.6" />
-    <PackageReference Include="Microsoft.Win32.SystemEvents" Version="8.0.0" />
-    <PackageReference Include="System.Diagnostics.EventLog" Version="8.0.0" />
   </ItemGroup>
 </Project>

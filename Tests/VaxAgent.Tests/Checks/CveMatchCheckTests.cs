@@ -1,11 +1,23 @@
 using System;
 using Xunit;
+using VaxDrive.VaxAgent;
 using VaxDrive.VaxAgent.Checks;
 
 namespace VaxDrive.VaxAgent.Tests.Checks;
 
 public class CveMatchCheckTests
 {
+    [Fact]
+    public void Run_MissingDefinitions_ReportsUnavailableAssessment()
+    {
+        var check = new CveMatchCheck(null);
+
+        CheckResult result = check.Run(new ScanContext(), System.Threading.CancellationToken.None);
+
+        Assert.False(result.Success);
+        Assert.Contains("unavailable", result.Error, StringComparison.OrdinalIgnoreCase);
+    }
+
     [Theory]
     [InlineData("1.2.3", "1.0.0", "2.0.0", true)]
     [InlineData("0.9.0", "1.0.0", "2.0.0", false)]

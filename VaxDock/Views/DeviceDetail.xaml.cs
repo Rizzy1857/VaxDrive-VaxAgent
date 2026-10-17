@@ -101,15 +101,14 @@ public partial class DeviceDetail : Window
             if (System.IO.Directory.Exists(localCacheDir))
             {
                 var latestPackFile = new System.IO.DirectoryInfo(localCacheDir)
-                                    .GetFiles("*.json")
+                                    .GetFiles("definitions_*.json")
                                     .OrderByDescending(f => f.LastWriteTime)
                                     .FirstOrDefault();
                 if (latestPackFile != null)
                 {
                     try
                     {
-                        string jsonContent = System.IO.File.ReadAllText(latestPackFile.FullName);
-                        var pack = System.Text.Json.JsonSerializer.Deserialize<VaxDrive.Models.DefinitionPack>(jsonContent);
+                        var pack = new VaxDrive.VaxDock.Services.DefinitionLoader().LoadAndValidate(latestPackFile.FullName);
                         card = pack?.RemediationCards.FirstOrDefault(c => c.Id == selectedFinding.RemediationId);
                     }
                     catch { /* ignore */ }

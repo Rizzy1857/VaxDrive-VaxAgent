@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using VaxDrive.Models;
@@ -7,7 +8,13 @@ namespace VaxDrive.VaxDock.Data;
 
 public sealed class ScanRepository
 {
-    public void Upsert(ScanResult scan, string rawJson)
+    public void Upsert(
+        ScanResult scan,
+        string rawJson,
+        int evidenceSchemaVersion,
+        string envelopeTrust,
+        string sourceContentHash,
+        string sourceFilename)
     {
         SqliteConnection conn = DatabaseBootstrap.GetConnection();
         using SqliteTransaction transaction = conn.BeginTransaction();
@@ -34,8 +41,10 @@ public sealed class ScanRepository
             {
                 cmdScan.Transaction = transaction;
                 cmdScan.CommandText = @"
-                    INSERT INTO Scans (ScanId, DeviceId, Timestamp, PatchLevel, RawJson, IngestedAt, Completeness, DefinitionsPackGenerated)
-                    VALUES (@scanId, @deviceId, @timestamp, @patchLevel, @rawJson, @ingestedAt, @completeness, @defGenerated)
+                    INSERT INTO Scans (ScanId, DeviceId, Timestamp, PatchLevel, RawJson, IngestedAt, Completeness, DefinitionsPackGenerated,
+                                       EvidenceSchemaVersion, EnvelopeTrust, SourceContentHash, SourceFilename)
+                    VALUES (@scanId, @deviceId, @timestamp, @patchLevel, @rawJson, @ingestedAt, @completeness, @defGenerated,
+                            @schemaVersion, @envelopeTrust, @sourceHash, @sourceFilename)
                     ON CONFLICT(ScanId) DO NOTHING;";
                 cmdScan.Parameters.AddWithValue("@scanId", scan.ScanId);
                 cmdScan.Parameters.AddWithValue("@deviceId", scan.DeviceFingerprint);
@@ -45,13 +54,27 @@ public sealed class ScanRepository
                 cmdScan.Parameters.AddWithValue("@ingestedAt", DateTime.UtcNow.ToString("O"));
                 cmdScan.Parameters.AddWithValue("@completeness", scan.ScanCompleteness ?? "Unknown");
                 cmdScan.Parameters.AddWithValue("@defGenerated", scan.DefinitionsPackGenerated ?? (object)DBNull.Value);
+                cmdScan.Parameters.AddWithValue("@schemaVersion", evidenceSchemaVersion);
+                cmdScan.Parameters.AddWithValue("@envelopeTrust", envelopeTrust);
+                cmdScan.Parameters.AddWithValue("@sourceHash", sourceContentHash);
+                cmdScan.Parameters.AddWithValue("@sourceFilename", sourceFilename);
                 
                 int affected = cmdScan.ExecuteNonQuery();
                 if (affected == 0) 
                 {
-                    // Scan already exists. Skip insert to prevent duplicate finding entries.
-                    transaction.Rollback();
-                    return;
+                    using SqliteCommand duplicate = conn.CreateCommand();
+                    duplicate.Transaction = transaction;
+                    duplicate.CommandText = "SELECT SourceContentHash FROM Scans WHERE ScanId = @scanId;";
+                    duplicate.Parameters.AddWithValue("@scanId", scan.ScanId);
+                    string? existingHash = duplicate.ExecuteScalar() as string;
+
+                    if (string.Equals(existingHash, sourceContentHash, StringComparison.OrdinalIgnoreCase))
+                    {
+                        transaction.Rollback();
+                        return;
+                    }
+
+                    throw new InvalidDataException("A different payload already uses this scan_id.");
                 }
             }
 

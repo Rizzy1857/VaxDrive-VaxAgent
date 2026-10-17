@@ -5,6 +5,18 @@ namespace VaxDrive.Models;
 
 public sealed class DefinitionPack
 {
+    [JsonPropertyName("schema_version")]
+    public int SchemaVersion { get; set; } = 1;
+
+    [JsonPropertyName("sequence")]
+    public long Sequence { get; set; }
+
+    [JsonPropertyName("publisher_key_id")]
+    public string PublisherKeyId { get; set; } = string.Empty;
+
+    [JsonPropertyName("expires_at")]
+    public string ExpiresAt { get; set; } = string.Empty;
+
     [JsonPropertyName("pack_version")]
     public string PackVersion { get; set; } = string.Empty;
 

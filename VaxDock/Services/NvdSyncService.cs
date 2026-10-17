@@ -29,8 +29,11 @@ public class NvdSyncService
 
         DefinitionPack pack = new DefinitionPack
         {
-            PackVersion = "2.0.0",
+            PackVersion = $"candidate-{DateTime.UtcNow:yyyyMMddHHmmss}",
             Generated = DateTime.UtcNow.ToString("O"),
+            ExpiresAt = DateTime.UtcNow.AddDays(30).ToString("O"),
+            Sequence = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+            PublisherKeyId = "UNPUBLISHED",
             SoftwareCveRules = new List<SoftwareCveRule>(),
             RemediationCards = new List<RemediationCard>()
         };
@@ -150,38 +153,17 @@ public class NvdSyncService
                 throw new InvalidOperationException("All API calls failed. Errors:\n" + string.Join("\n", errors));
             }
             
-            // Otherwise, inject fallback just in case
-            pack.SoftwareCveRules.Add(new SoftwareCveRule
-            {
-                Id = "CVE-2023-FALLBACK",
-                Severity = "CRITICAL",
-                Component = "Rockwell FactoryTalk",
-                Status = "Active",
-                RemediationId = "REM-FALLBACK",
-                Match = new RuleMatch { Type = "installed_software", SoftwareName = "FactoryTalk", MinVersion = "1.0", MaxVersion = "12.0" }
-            });
+            throw new InvalidOperationException("NVD returned no candidate records.");
         }
 
-        // Add default OT safety rules
-        pack.ProcessIocs.Add(new ProcessIoc { Name = "mimikatz.exe", Severity = "Critical" });
-        pack.ProcessIocs.Add(new ProcessIoc { Name = "psexec.exe", Severity = "High" });
-
-        // Calculate HMAC signature
-        string jsonPayload = JsonSerializer.Serialize(pack);
-        string? hmacKey = Environment.GetEnvironmentVariable("VAXDRIVE_HMAC_KEY");
-        if (!string.IsNullOrEmpty(hmacKey))
-        {
-            pack.Signature = Crypto.HmacVerifier.CalculateSignature(jsonPayload, hmacKey);
-        }
-
-        // Save to Local Cache (AppData)
+        // NVD data is input to a review process, not a trusted executable definition pack.
         string appDataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VaxDock", "definitions");
         if (!Directory.Exists(appDataDir))
         {
             Directory.CreateDirectory(appDataDir);
         }
 
-        string fileName = $"definitions_{DateTime.UtcNow:yyyyMMdd_HHmmss}.json";
+        string fileName = $"candidate_{DateTime.UtcNow:yyyyMMdd_HHmmss}.json";
         string filePath = Path.Combine(appDataDir, fileName);
 
         string finalJson = JsonSerializer.Serialize(pack, new JsonSerializerOptions { WriteIndented = true });

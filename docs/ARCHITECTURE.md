@@ -1,70 +1,67 @@
-# VaxDrive Architecture
+# Architecture: observed implementation and proposed boundary
 
-This document maps the data flows, security boundaries, and core components of the air-gapped VaxDrive system.
+Updated 2026-10-05. Findings refer to [SECURITY_AUDIT](SECURITY_AUDIT.md). Target components below remain design requirements unless the current-status text says otherwise.
 
-## System Diagram
+## Current compiled paths
 
 ```text
-===================================================================================
-                        FACTORY ENDPOINT (Air-Gapped)
-===================================================================================
+launcher.bat (operator-run) -> AgentCli
+  --help/--version -> output only, with no scanner bootstrap
+  --scan [root] -> Program -> shared bounded publisher-signature DefinitionLoader
+                -> sequential isolated local checks under one overall deadline
+                -> schema-v2 evidence with retained inventory/module outcomes
+                -> boot/device.token -> HKDF -> AES-GCM + HMAC -> atomic .vax
 
-  [Hardware Security Token] <=============> [VaxAgent.exe] (Daemon / NT SERVICE)
-  (Kingston / IronKey HSM)                     |   |
-                                               |   |
------------------------------------------------|---|-------------------------------
- SECURITY BOUNDARY (RAM PINNED / ZEROIZED)     |   |
------------------------------------------------|---|-------------------------------
-                                               |   |
-           +-----------------------------------+   +--------------------+
-           |                                                        |
-    [YaraScanner] =========> (Target OS Process Memory)             |
-           |                                                        |
-    [TopologyMap] =========> (Raw Sockets / PCAP)                   |
-           |                                                        |
-           v                                                        v
-   +---------------+                                        [OperatorConsole]
-   |  VaxDock.dll  | <===================> (SQLite DB)      (TUI Dashboard)
-   +---------------+                       .vaxdb (SQLCipher)
-           |                                                        |
-   +-----------------------+                                        |
-   | NvdPaginationEngine   | ~~~~~~~~~~~~~~~~~~~> (CVE Deltas)      |
-   +-----------------------+                                        |
-           |                                                        |
-   +-----------------------+                                        |
-   | ReportExporter        | ~~~~~~~~~~~~~~~~~~~> (HTML/JSON)       |
-   +-----------------------+                      (reports\)        |
-           |                                                        |
-   +-----------------------+                                        |
-   | AlertDispatcher       | ~~~~~~~~~~~~~~~~~~~> (CEF Logs)        |
-   +-----------------------+                      (logs\)           |
-                                                                    |
-===================================================================================
-                             VAXDRIVE USB VOLUME
-===================================================================================
+VaxDock startup -> plaintext SQLite + drive-label polling
+  -> drive-provided token -> bounded result traversal/read
+  -> HMAC verification -> decryption -> strict bounded schema validation -> transaction
+  -> WPF review/status edits -> CSV/print exports
+
+Dashboard -> NvdSyncService -> keyword/individual CVE retrieval
+          -> untrusted candidate JSON for review; no direct publication
 ```
 
-**Legend:**
-- `====>` : Active scanning / Direct memory reads
-- `---->` : Passive packet capture / Monitoring
-- `~~~~>` : HMAC-Signed Output Generation
+The portable collector project now excludes network discovery, daemon/bootstrap, self-update, alert/report helpers, memory scanning, hardware-vendor stubs and Dock/NVD data code from compilation. Their source remains temporarily for deliberate removal or extraction and does not qualify those capabilities. Related placeholder tests are excluded from the collector qualification suite. The actual wire format remains `VAX1 | nonce(12) | tag(16) | ciphertext length(4, big endian) | ciphertext | HMAC(32)`; HMAC covers nonce, ciphertext and tag. Do not alter this silently when changing keys or schemas.
 
-## Component Responsibilities
+The baseline still uses the readable `boot/device.token` VAX1 trust path and is not approved for field use. Definition loading now fails closed unless a detached signature chains to the built-in publisher trust store, but that store is deliberately empty until key provisioning is designed and reviewed. Separate unsigned collector and Dock engineering bundles make this status explicit; VAX2 recipient and issuer trust remains required before release signing is meaningful.
 
-| Component Name | Responsibility | Key Associated File | Phase |
-|:---|:---|:---|:---:|
-| **Hardware Token** | Derives cryptographic keys directly from physical hardware, bypassing disk storage. | `HardwareTokenProviders.cs` | 9 |
-| **VaxAgent** | The core executable daemon. Wraps all checks, orchestrates timing, and handles service lifetimes. | `AgentBootstrap.cs` | 1 |
-| **VaxDock** | The shared data layer. Handles SQLCipher connections and offline CVE intelligence. | `CveRepository.cs` | 1 |
-| **TopologyMap** | Passively listens to network traffic (DNP3, CIP, BACnet) to map the factory floor layout. | `TopologyMap.cs` | 9 |
-| **YaraScanner** | Reads running process memory in 4MB chunks to match OT-specific malware signatures. | `ProcessMemoryReader.cs` | 9 |
-| **NvdPaginationEngine** | Caches the NVD database incrementally and computes severity deltas for discovered assets. | `NvdPaginationEngine.cs` | 9 |
-| **AlertDispatcher** | Formats findings into ArcSight/Splunk compatible CEF strings and writes to safe local sinks. | `AlertDispatcher.cs` | 11 |
-| **ReportExporter** | Generates completely offline, HMAC-signed HTML and JSON artifacts of all findings. | `ReportExporter.cs` | 11 |
-| **OperatorConsole** | A read-only Text User Interface providing live statistics without blocking background tasks. | `OperatorConsole.cs` | 11 |
+## Target architecture
 
-## Security Boundaries
+```text
+Trusted release/definition publisher (private signing key)
+    -> authenticated, versioned bundles -> operator-approved media
 
-1. **Memory Zeroization:** Cryptographic material fetched from the hardware token is pinned in unmanaged memory, transferred to a `SecureString`, and instantly wiped using `Array.Clear` and `Marshal.ZeroFreeBSTR`.
-2. **Encrypted Storage:** All cached CVE intelligence is stored inside a `.vaxdb` SQLite database secured by SQLCipher using AES-256 keys derived from the hardware token.
-3. **Signed Outputs:** Every HTML report, JSON blob, and flat-file log generated by the agent is signed with an `HMAC-SHA256` signature using the build key, preventing stealth tampering by an attacker.
+Untrusted Windows host
+    -> bounded local collectors -> versioned immutable evidence
+    -> reviewed encrypted envelope for Dock recipient -> writable evidence media
+
+Untrusted media -> Dock import boundary (limits, issuer policy, schema validation)
+    -> protected evidence store -> versioned assessment engine
+    -> finding lifecycle + evidence-linked review -> escaped exports
+
+Connected intelligence staging in Dock
+    -> bounded NVD/advisory retrieval -> reviewed applicability mappings
+    -> atomic validated intelligence snapshot -> offline reassessment
+```
+
+Keep the collector independent of SQLite, WPF, NVD and alert transport. A small shared contracts/envelope library may be justified; avoid building a plugin framework until multiple real implementations require one. Keep network discovery out of the baseline dependency closure. The optional future network tool gets its own safety policy and qualification.
+
+## Data contracts to establish before coding
+
+- **Evidence:** schema version, unique scan ID, registered asset ID plus observed identity/confidence, collector version/profile, start/end time, source clock trust, raw bounded observations, module outcomes and errors. Retain installed software, services, tasks and actual patch evidence. Do not label OS version as patch coverage.
+- **Assessment:** immutable evidence hash, intelligence snapshot ID/hash, matcher version, candidate/confirmed/unknown applicability, supporting observations and source advisory. Rematching creates a new assessment.
+- **Finding lifecycle:** stable asset/component/advisory identity separate from per-scan observations; owner, due date, exception rationale/expiry, approval reference and reviewer events. Verification references a later adequate scan.
+- **Envelope:** algorithm/version, recipient and issuer IDs, authenticated metadata and explicit size bounds. Preserve a bounded legacy reader only if migration requires it, with low-trust provenance. Never silently reinterpret VAX1 or upgrade its trust.
+- **Definitions:** exact authenticated bytes, schema/version, publisher key ID, monotonic sequence, validity information and source provenance. All consumers share one validation policy.
+
+## Security and operational invariants
+
+Treat target observations, media metadata, imported JSON, network responses and report strings as untrusted. Unknown issuer material cannot enroll itself. Publisher keys stay off collectors. Successful decryption does not prove observation truth. Validate before allocation, persistence, rendering or activation. Reject paths escaping configured roots, including links and platform-specific path forms.
+
+One overall deadline governs collection. Collectors return isolated results; sealed evidence cannot be mutated by timed-out work. Non-cancellable host calls need a process boundary. The baseline must create no intentional network traffic or persistent host configuration. Normal OS execution artifacts remain possible and must be measured.
+
+Dock uses operation-scoped database connections with a controlled writer queue and versioned migrations. Store under protected application data, define backup/retention and encryption requirements, and make disk/permission failures visible. Keep original evidence and audit events append-only at the application layer; this alone does not resist a workstation administrator.
+
+## Decisions still requiring implementation evidence
+
+Recipient key custody/recovery, issuer enrollment, signature algorithm/library, storage encryption choice, maximum evidence sizes, supported Windows/runtime matrix, asset identity rules and performance budgets. Record each decision with its threat assumptions and tests. Do not choose a hardware brand as a substitute for an implemented cryptographic interface.

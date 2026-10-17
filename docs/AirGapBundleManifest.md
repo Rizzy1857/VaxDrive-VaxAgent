@@ -1,46 +1,13 @@
-# Air-Gapped Deployment Bundle Manifest
+# Release bundle contract
 
-This manifest documents the exact contents, purposes, and integrity hashes of the `deploy_payload` package meant for air-gapped field deployment.
+Target release contract; the current scripts implement only a closed, hashed, explicitly unsigned engineering-bundle subset. See A14/A15 in [SECURITY_AUDIT](SECURITY_AUDIT.md). `MANIFEST OK` establishes internal hash-list generation, not publisher authenticity or field readiness.
 
-## Section 1: Agent Binaries
+One release pipeline must produce a clean, closed set of files. Separate collector distribution, Dock installation and writable evidence; choose one explicit layout and use it consistently in launcher, root resolver, packager and tests. No dummy DLLs, credentials, build caches or undeclared executables may ship.
 
-| Filename | SHA-256 (Example/Placeholder) | Purpose | Required |
-|:---|:---|:---|:---:|
-| `VaxAgent.exe` | *[Computed at Build]* | Primary .NET 8 Single-File Agent Daemon | Y |
-| `VaxDock.dll` | *[Computed at Build]* | Shared orchestration and data access library | Y |
-| `manifest.json` | *[Computed at Build]* | HMAC-signed integrity manifest | Y |
+The authenticated manifest must bind format version, release ID/version, target OS/architecture/profile, publisher key ID, minimum compatible reader, rollback sequence and each relative path, exact byte length and SHA-256 hash. Define exact signed bytes and signature encoding; sign with a publisher private key kept off media and endpoints. Pin/enroll trusted verification keys through a separate process with rotation and revocation policy.
 
-## Section 2: Native Dependencies
+Before use, verify publisher trust and signature, schema, all path rules, required/extra files, lengths, hashes and artifact signatures. Reject traversal, rooted/UNC paths, alternate streams, duplicate/case-colliding paths and reparse points. A hash list from the same untrusted source without authenticated provenance does not establish trust.
 
-| Filename | SHA-256 (Example/Placeholder) | Purpose | Required |
-|:---|:---|:---|:---:|
-| `native/win-x64/yara.dll` | *[Computed at Build]* | Unmanaged YARA scanning engine | Y |
+Preparation is now non-destructive: it accepts only a Windows-reported removable volume, verifies the engineering manifest before copying, creates a new versioned directory, refuses to overwrite it, and verifies copied files. It intentionally preserves a partial new directory on failure for inspection. This does not authenticate the unsigned manifest. Any future destructive provisioning is a separate, reviewed operation with positive disk identity/size/serial confirmation and boot/system disk rejection; never disable machine write-protection policy.
 
-## Section 3: Config Templates
-
-| Filename | SHA-256 (Example/Placeholder) | Purpose | Required |
-|:---|:---|:---|:---:|
-| `.env.template` | *[Computed at Build]* | Defines required environment variables. Prompted on install. | Y |
-
-## Section 4: Update Bundle Structure
-
-When delivering updates to an offline endpoint, the update payload must be dropped into the `updates\` folder on the VAXDRIVE.
-
-| Filename | Purpose | Required |
-|:---|:---|:---:|
-| `updates/manifest.json` | The HMAC-signed manifest defining the update files. | Y |
-| `updates/VaxAgent.exe` | The newer version of the agent daemon. | Y |
-| `updates/native/win-x64/yara.dll` | Any updated unmanaged libraries. | N |
-
-> [!WARNING]
-> The `SelfUpdateService` will abort the update entirely if *any* file specified in the `updates/manifest.json` has a mismatched SHA-256 hash or is missing.
-
-## Section 5: Operator Pre-Flight Checklist
-
-Field operators must complete this checklist before inserting the VAXDRIVE into a Level 2/3 target endpoint.
-
-- [ ] **1. Integrity Verification:** Run `build/PrepareUsb.ps1` and confirm it outputs `USB READY`.
-- [ ] **2. Hardware Token Check:** Confirm the Kingston/IronKey HSM is plugged in and initialized.
-- [ ] **3. Environment Config:** Review `.env.template` and gather required values (e.g., `VAXDRIVE_DB_KEY`, `NVD_API_KEY`).
-- [ ] **4. Write Protection:** Ensure any physical write-protect switches on the USB drive are set to **OFF** during installation, then switched to **ON** during passive monitoring.
-- [ ] **5. Authorization:** Verify active Change Board approval for executing `.exe` payloads on the target HMI/SCADA host.
+Release evidence includes artifact hashes, SBOM, license/native dependency inventory, test results, signing identity and verified operator procedure. No placeholder hashes in this document certify a release.
