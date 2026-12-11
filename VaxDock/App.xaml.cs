@@ -13,6 +13,7 @@ public partial class App : Application
     public static FindingRepository FindingRepo { get; private set; } = null!;
     public static QuarantineService Quarantine { get; private set; } = null!;
     public static IngestPipeline Pipeline { get; private set; } = null!;
+    internal static UsbMalwareGate UsbGate { get; } = new();
     public static DriveDetector Detector { get; private set; } = null!;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -28,7 +29,7 @@ public partial class App : Application
         FindingRepo = new FindingRepository();
         
         Pipeline = new IngestPipeline(ScanRepo, Quarantine);
-        Detector = new DriveDetector(Pipeline);
+        Detector = new DriveDetector(Pipeline, UsbGate);
 
         Detector.Start();
     }

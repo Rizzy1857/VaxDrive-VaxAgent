@@ -1,5 +1,7 @@
 using System;
 using System.Linq;
+using System.IO;
+using VaxDrive.VaxDock.Services;
 using System.Windows;
 using System.Windows.Input;
 using VaxDrive.VaxDock.Data;
@@ -15,12 +17,21 @@ public partial class Dashboard : Window
         InitializeComponent();
         Loaded += Dashboard_Loaded;
         App.Detector.OnIngestCompleted += OnIngestCompleted;
+        App.Detector.UsbStatusChanged += OnUsbStatusChanged;
+        Closed += (_, _) =>
+        {
+            App.Detector.OnIngestCompleted -= OnIngestCompleted;
+            App.Detector.UsbStatusChanged -= OnUsbStatusChanged;
+        };
     }
 
     private void Dashboard_Loaded(object sender, RoutedEventArgs e)
     {
         RefreshData();
     }
+
+    private void OnUsbStatusChanged(string status) =>
+        _ = Dispatcher.InvokeAsync(() => UsbStatusText.Text = status);
 
     private void OnIngestCompleted()
     {
@@ -117,13 +128,24 @@ public partial class Dashboard : Window
         syncedWindow.ShowDialog();
     }
 
-    private void ActionCards_PrepareClicked(object sender, EventArgs e)
+    private async void ActionCards_PrepareClicked(object sender, EventArgs e)
     {
-        // Detect VAXDRIVE USB
-        var driveInfo = System.IO.DriveInfo.GetDrives().FirstOrDefault(d => d.IsReady && d.VolumeLabel == "VAXDRIVE");
-        if (driveInfo == null)
+        DockMedia? media;
+        try
         {
-            MessageBox.Show("No USB drive labeled 'VAXDRIVE' was found.", "Drive Not Found", MessageBoxButton.OK, MessageBoxImage.Warning);
+            media = DockMedia.Find();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show($"Could not identify the USB. {ex.Message}", "Prepare Drive Blocked",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        if (media is null)
+        {
+            MessageBox.Show("No removable USB labeled VAXDRIVE was found.", "Drive Not Found",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
@@ -155,17 +177,41 @@ public partial class Dashboard : Window
             return;
         }
 
-        string targetDir = System.IO.Path.Combine(driveInfo.RootDirectory.FullName, "definitions");
-        if (!System.IO.Directory.Exists(targetDir))
+        ActionCards.IsEnabled = false;
+        UsbStatusText.Text = "USB preparation pending malware scan.";
+        try
         {
-            System.IO.Directory.CreateDirectory(targetDir);
+            string? failure = await App.UsbGate.RunAsync(media, (root, _) =>
+            {
+                string targetDir = Path.Combine(root, "definitions");
+                if (Directory.CreateDirectory(targetDir).Attributes.HasFlag(FileAttributes.ReparsePoint))
+                    throw new IOException("The USB definitions directory is a link.");
+
+                string targetFile = Path.Combine(targetDir, "definitions.json");
+                string signatureFile = targetFile + ".sig.json";
+                foreach (string destination in new[] { targetFile, signatureFile })
+                {
+                    if (new FileInfo(destination).LinkTarget is not null)
+                        throw new IOException("A USB definition destination is a link.");
+                }
+
+                File.Copy(latestPack.FullName, targetFile, overwrite: true);
+                File.Copy(latestPack.FullName + ".sig.json", signatureFile, overwrite: true);
+                return System.Threading.Tasks.Task.CompletedTask;
+            }, System.Threading.CancellationToken.None);
+
+            UsbStatusText.Text = failure is null
+                ? $"USB scan completed with no detections. Copied {latestPack.Name}."
+                : $"USB preparation blocked. {failure}";
         }
-
-        string targetFile = System.IO.Path.Combine(targetDir, "definitions.json");
-        System.IO.File.Copy(latestPack.FullName, targetFile, overwrite: true);
-        System.IO.File.Copy(latestPack.FullName + ".sig.json", targetFile + ".sig.json", overwrite: true);
-
-        MessageBox.Show($"Successfully prepared drive!\nCopied: {latestPack.Name}", "Prepare Drive Complete", MessageBoxButton.OK, MessageBoxImage.Information);
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            UsbStatusText.Text = $"USB preparation failed. {ex.Message}";
+        }
+        finally
+        {
+            ActionCards.IsEnabled = true;
+        }
     }
 
     private void Filter_Changed(object sender, RoutedEventArgs e)

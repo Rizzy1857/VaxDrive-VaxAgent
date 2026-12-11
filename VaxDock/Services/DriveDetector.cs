@@ -1,73 +1,76 @@
-using System;
 using System.IO;
-using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
+using VaxDrive.VaxAgent.Crypto;
 
 namespace VaxDrive.VaxDock.Services;
 
 public sealed class DriveDetector : IDisposable
 {
     private readonly IngestPipeline _pipeline;
-    private readonly CancellationTokenSource _cts;
+    private readonly UsbMalwareGate _usbGate;
+    private readonly CancellationTokenSource _cts = new();
 
     public event Action? OnIngestCompleted;
+    internal event Action<string>? UsbStatusChanged;
 
-    public DriveDetector(IngestPipeline pipeline)
+    internal DriveDetector(IngestPipeline pipeline, UsbMalwareGate usbGate)
     {
         _pipeline = pipeline;
-        _cts = new CancellationTokenSource();
+        _usbGate = usbGate;
     }
 
     public void Start()
     {
-        // TRAP AVOIDED: Background polling thread. Does not block UI.
-        Task.Run(PollDrivesAsync, _cts.Token);
+        CancellationToken cancellationToken = _cts.Token;
+        _ = Task.Run(() => PollDrivesAsync(cancellationToken), cancellationToken);
     }
 
-    private async Task PollDrivesAsync()
+    private async Task PollDrivesAsync(CancellationToken cancellationToken)
     {
-        string? lastDetectedDrive = null;
+        DockMedia? lastMedia = null;
 
-        while (!_cts.Token.IsCancellationRequested)
+        while (!cancellationToken.IsCancellationRequested)
         {
             try
             {
-                DriveInfo[] drives = DriveInfo.GetDrives();
-                DriveInfo? vaxDrive = drives.FirstOrDefault(d => 
-                    d.IsReady && d.VolumeLabel.Equals("VAXDRIVE", StringComparison.OrdinalIgnoreCase));
-
-                if (vaxDrive != null)
+                DockMedia? media = DockMedia.Find();
+                if (media != lastMedia)
                 {
-                    string drivePath = vaxDrive.RootDirectory.FullName;
-                    if (drivePath != lastDetectedDrive)
+                    lastMedia = media;
+                    if (media is null)
                     {
-                        lastDetectedDrive = drivePath;
-                        
-                        // Derive the real keys dynamically using the hardware token from the USB
-                        byte[] hwToken = VaxDrive.VaxAgent.Crypto.HardwareTokenProvider.GetTokenBytes(drivePath);
-                        byte[] hmacKey = VaxDrive.VaxAgent.Crypto.KeyDerivation.DeriveHmacKey(hwToken);
-                        byte[] aesKey = VaxDrive.VaxAgent.Crypto.KeyDerivation.DeriveAesKey(hwToken);
+                        UsbStatusChanged?.Invoke("No VAXDRIVE USB connected.");
+                    }
+                    else
+                    {
+                        UsbStatusChanged?.Invoke("USB import pending malware scan.");
+                        string? failure = await _usbGate.RunAsync(media, async (root, token) =>
+                        {
+                            byte[] mediaToken = HardwareTokenProvider.GetTokenBytes(root);
+                            byte[] hmacKey = KeyDerivation.DeriveHmacKey(mediaToken);
+                            byte[] aesKey = KeyDerivation.DeriveAesKey(mediaToken);
 
-                        await _pipeline.RunAsync(drivePath, hmacKey, aesKey);
-                        OnIngestCompleted?.Invoke();
+                            var outcome = await _pipeline.RunAsync(root, hmacKey, aesKey, token);
+                            UsbStatusChanged?.Invoke(outcome.Aborted
+                                ? "USB scan completed with no detections. Evidence import was incomplete."
+                                : $"USB scan completed with no detections. Imported {outcome.Imported} evidence file(s).");
+                            OnIngestCompleted?.Invoke();
+                        }, cancellationToken);
+
+                        if (failure is not null)
+                            UsbStatusChanged?.Invoke($"USB import blocked. {failure} Reinsert the drive to retry.");
                     }
                 }
-                else
-                {
-                    lastDetectedDrive = null;
-                }
             }
-            catch (IOException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
             {
-                // Ignored: drive yanked or WMI delay mid-poll. Poller will retry in 2s.
+                UsbStatusChanged?.Invoke($"USB import stopped. {ex.Message}");
             }
-            catch (UnauthorizedAccessException)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                // Ignored: permissions issue
+                return;
             }
 
-            await Task.Delay(TimeSpan.FromSeconds(2), _cts.Token);
+            await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
         }
     }
 
