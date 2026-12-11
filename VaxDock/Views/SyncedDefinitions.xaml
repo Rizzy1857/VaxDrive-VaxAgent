@@ -1,7 +1,7 @@
 <Window x:Class="VaxDrive.VaxDock.Views.SyncedDefinitions"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Synced NVD Definitions" Height="550" Width="600"
+        Title="View Definitions" Height="550" Width="600"
         Background="{StaticResource BgDarkBrush}" Foreground="{StaticResource TextLightBrush}"
         WindowStartupLocation="CenterOwner">
     <Window.Resources>
@@ -14,8 +14,14 @@
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <TextBlock Text="Latest Synced NVD Definitions" Style="{StaticResource HeadingStyle}" Grid.Row="0"/>
-        
+        <StackPanel Grid.Row="0" Margin="0,0,0,12">
+            <TextBlock Text="View Definitions" Style="{StaticResource HeadingStyle}"/>
+            <CheckBox x:Name="DebugPreview" Content="Debug preview of latest NVD candidate"
+                      Foreground="{StaticResource TextLightBrush}" Click="DebugPreview_Click"/>
+            <TextBlock x:Name="StatusText" Foreground="{StaticResource TextLightBrush}"
+                       TextWrapping="Wrap" Margin="0,6,0,0"/>
+        </StackPanel>
+
         <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,15">
             <TextBlock Text="Pack Version: " FontWeight="Bold" Foreground="{StaticResource AccentCyanBrush}"/>
             <TextBlock x:Name="PackVersionText" Margin="0,0,20,0"/>

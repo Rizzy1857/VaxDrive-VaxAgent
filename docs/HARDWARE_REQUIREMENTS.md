@@ -1,6 +1,6 @@
 # Hardware and platform qualification
 
-Current source targets `net8.0-windows` for both applications, with WPF in Dock. No XP/net35 build target exists. Windows 7/XP, particular HMI models and hardware token brands are **not qualified by this audit**. Specify and validate exact Windows edition/build, architecture, runtime, privileges and application versions before publishing a support matrix.
+Current source targets `net10.0-windows` for both applications, with WPF in Dock. No XP/net35 build target exists. Windows 7/XP, particular HMI models and hardware token brands are **not qualified by this audit**. Specify and validate exact Windows edition/build, architecture, runtime, privileges and application versions before publishing a support matrix.
 
 Development needs a disposable Windows workstation/VM with a compatible SDK. Qualified field operation additionally needs approved removable media, adequate writable evidence capacity, an analyst workstation with protected storage, and a tested recovery path. Capacity, RAM and duration requirements must come from measured representative workloads; historic arbitrary minimums are not qualification evidence.
 

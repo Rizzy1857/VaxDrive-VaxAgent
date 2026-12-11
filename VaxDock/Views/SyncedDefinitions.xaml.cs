@@ -1,9 +1,11 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using VaxDrive.Models;
+using VaxDrive.Shared.Definitions;
 
 namespace VaxDrive.VaxDock.Views;
 
@@ -15,45 +17,58 @@ public partial class SyncedDefinitions : Window
         Loaded += SyncedDefinitions_Loaded;
     }
 
-    private void SyncedDefinitions_Loaded(object sender, RoutedEventArgs e)
+    private void SyncedDefinitions_Loaded(object sender, RoutedEventArgs e) => LoadDefinitions();
+
+    private void DebugPreview_Click(object sender, RoutedEventArgs e) => LoadDefinitions();
+
+    private void LoadDefinitions()
     {
-        string localCacheDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VaxDock", "definitions");
-        
-        if (!Directory.Exists(localCacheDir))
-        {
-            MessageBox.Show("No definitions folder found. Have you synced NVD yet?", "No Definitions", MessageBoxButton.OK, MessageBoxImage.Information);
-            Close();
-            return;
-        }
+        bool preview = DebugPreview.IsChecked == true;
+        string cacheDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VaxDock", "definitions");
+        string searchPattern = preview ? "candidate_*.json" : "definitions_*.json";
 
-        var latestPackFile = new DirectoryInfo(localCacheDir)
-                            .GetFiles("definitions_*.json")
-                            .OrderByDescending(f => f.LastWriteTime)
-                            .FirstOrDefault();
-
-        if (latestPackFile == null)
-        {
-            MessageBox.Show("No trusted definition packs are installed. NVD downloads are review candidates only.", "No Trusted Definitions", MessageBoxButton.OK, MessageBoxImage.Information);
-            Close();
-            return;
-        }
+        PackVersionText.Text = string.Empty;
+        GeneratedText.Text = string.Empty;
+        RulesCountText.Text = string.Empty;
+        RulesList.ItemsSource = null;
+        StatusText.Text = preview ? "Untrusted candidate preview. For inspection only." : string.Empty;
 
         try
         {
-            var pack = new Services.DefinitionLoader().LoadAndValidate(latestPackFile.FullName);
+            var latest = Directory.Exists(cacheDir)
+                ? new DirectoryInfo(cacheDir).EnumerateFiles(searchPattern)
+                    .Where(file => !file.Name.EndsWith(".sig.json", StringComparison.OrdinalIgnoreCase))
+                    .OrderByDescending(file => file.LastWriteTimeUtc)
+                    .ThenByDescending(file => file.Name, StringComparer.Ordinal)
+                    .FirstOrDefault()
+                : null;
 
-            if (pack != null)
+            if (latest is null)
             {
-                PackVersionText.Text = pack.PackVersion;
-                GeneratedText.Text = pack.Generated;
-                RulesCountText.Text = pack.SoftwareCveRules.Count.ToString();
-                RulesList.ItemsSource = pack.SoftwareCveRules;
+                StatusText.Text = preview
+                    ? "No NVD candidates found. Run an NVD sync to download one."
+                    : "No trusted definitions found. Enable debug preview to inspect a downloaded candidate.";
+                return;
             }
+
+            var pack = preview
+                ? JsonSerializer.Deserialize<DefinitionPack>(TrustedDefinitionPackLoader.ReadBounded(
+                    latest.FullName, TrustedDefinitionPackLoader.MaximumPackBytes))
+                : new Services.DefinitionLoader().LoadAndValidate(latest.FullName);
+
+            if (pack?.SoftwareCveRules is null || (preview && pack.SoftwareCveRules.Count == 0))
+                throw new JsonException("The selected file contains no candidate rules.");
+
+            PackVersionText.Text = pack.PackVersion;
+            GeneratedText.Text = pack.Generated;
+            RulesCountText.Text = pack.SoftwareCveRules.Count.ToString();
+            RulesList.ItemsSource = pack.SoftwareCveRules;
         }
-        catch (Exception ex) when (ex is IOException || ex is VaxDrive.Shared.Definitions.DefinitionPackValidationException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or DefinitionPackValidationException)
         {
-            MessageBox.Show($"Failed to load definitions: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
-            Close();
+            StatusText.Text = preview
+                ? $"Could not preview the candidate. {ex.Message}"
+                : $"Could not load trusted definitions. {ex.Message}";
         }
     }
 

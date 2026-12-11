@@ -2,11 +2,11 @@
 pushd "%~dp0"
 echo Bootstrapping VaxDrive Solution...
 
-dotnet new sln -n VaxDrive
-dotnet sln add VaxAgent\VaxAgent.csproj
-dotnet sln add VaxDock\VaxDock.csproj
-dotnet sln add Tests\VaxAgent.Tests\VaxAgent.Tests.csproj
-dotnet sln add Tests\VaxDock.Tests\VaxDock.Tests.csproj
+if not exist VaxDrive.slnx dotnet new sln -n VaxDrive --format slnx
+dotnet sln VaxDrive.slnx add VaxAgent\VaxAgent.csproj
+dotnet sln VaxDrive.slnx add VaxDock\VaxDock.csproj
+dotnet sln VaxDrive.slnx add Tests\VaxAgent.Tests\VaxAgent.Tests.csproj
+dotnet sln VaxDrive.slnx add Tests\VaxDock.Tests\VaxDock.Tests.csproj
 
-echo Done! Open VaxDrive.sln in Visual Studio or Rider.
+echo Done! Open VaxDrive.slnx in Visual Studio or Rider.
 pause

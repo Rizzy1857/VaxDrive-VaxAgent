@@ -45,14 +45,14 @@
         <Border x:Name="CardView" Style="{StaticResource CardStyle}" MouseLeftButtonDown="Card_MouseLeftButtonDown" Tag="View">
             <StackPanel Margin="25" VerticalAlignment="Center">
                 <TextBlock Text="View Definitions" Style="{StaticResource CardTitle}" Foreground="#47D1FF"/>
-                <TextBlock Text="Inspect locally cached NVD rules, zero-days, and custom OT IOCs." Style="{StaticResource CardDesc}"/>
+                <TextBlock Text="Inspect trusted definitions or preview the latest NVD candidate in debug mode." Style="{StaticResource CardDesc}"/>
             </StackPanel>
         </Border>
 
         <Border x:Name="CardSync" Style="{StaticResource CardStyle}" MouseLeftButtonDown="Card_MouseLeftButtonDown" Tag="Sync">
             <StackPanel Margin="25" VerticalAlignment="Center">
                 <TextBlock Text="Sync NVD Definitions" Style="{StaticResource CardTitle}" Foreground="#B886FF"/>
-                <TextBlock Text="Download latest CVE updates from NIST and cryptographically sign the new definition pack." Style="{StaticResource CardDesc}"/>
+                <TextBlock Text="Download CVE updates from NIST for review." Style="{StaticResource CardDesc}"/>
             </StackPanel>
         </Border>
 

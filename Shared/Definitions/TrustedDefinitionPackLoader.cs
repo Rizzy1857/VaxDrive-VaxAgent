@@ -91,7 +91,7 @@ public sealed class TrustedDefinitionPackLoader
         }
     }
 
-    private static byte[] ReadBounded(string path, long maximumBytes)
+    internal static byte[] ReadBounded(string path, long maximumBytes)
     {
         var info = new FileInfo(path);
         if (!info.Exists) throw new DefinitionPackValidationException($"Required definition file is missing: {info.Name}");

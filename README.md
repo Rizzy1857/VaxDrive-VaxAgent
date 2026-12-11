@@ -12,7 +12,7 @@ Help an analyst answer: **What is installed, what changed, which exposures are s
 - **VaxDock:** Windows WPF application for importing results, reviewing findings, and exporting reports.
 - **VaxDrive:** the removable-media workflow, not a hardware security boundary by itself.
 
-The current projects target `net8.0-windows`. Legacy XP/Windows 7 support is not implemented by the project configuration. The baseline collector build excludes the active PLC/network surface, daemon/update paths and other unfinished enterprise scaffolding. Packaged zero-egress behavior still requires Windows packet-capture verification. Result keys currently come from a readable file on the drive; the hardware-backed trust design remains unfinished.
+The current projects target `net10.0-windows`. Legacy XP/Windows 7 support is not implemented by the project configuration. The baseline collector build excludes the active PLC/network surface, daemon/update paths and other unfinished enterprise scaffolding. Packaged zero-egress behavior still requires Windows packet-capture verification. Result keys currently come from a readable file on the drive; the hardware-backed trust design remains unfinished.
 
 ## Read in this order
 

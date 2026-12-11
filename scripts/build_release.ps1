@@ -23,7 +23,7 @@ New-Item -ItemType Directory -Force -Path $CollectorDir | Out-Null
 New-Item -ItemType Directory -Force -Path $DockDir | Out-Null
 
 Write-Host "[2] Publishing local-only collector..."
-dotnet publish "$RepoRoot\VaxAgent\VaxAgent.csproj" -f net8.0-windows -c Release -r win-x64 --self-contained -o $CollectorDir
+dotnet publish "$RepoRoot\VaxAgent\VaxAgent.csproj" -c Release -r win-x64 --self-contained -o $CollectorDir
 if ($LASTEXITCODE -ne 0) { throw "Collector publish failed." }
 
 Write-Host "[3] Publishing analyst application..."

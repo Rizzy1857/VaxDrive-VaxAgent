@@ -93,7 +93,7 @@ public partial class Dashboard : Window
             var syncService = new Services.NvdSyncService();
             await syncService.SyncDefinitionsAsync(apiKey, progress);
             SyncStatusText.Text = "Candidate downloaded";
-            MessageBox.Show("NVD records were saved as an untrusted review candidate. They cannot be published to a drive until they are reviewed and signed by the definition publisher.", "Candidate Ready", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show("NVD records were saved as an untrusted review candidate. To inspect them, open View Definitions and enable debug preview. Publishing requires review and publisher signing.", "Candidate Ready", MessageBoxButton.OK, MessageBoxImage.Information);
         }
 #pragma warning disable CA1031
         catch (Exception ex)

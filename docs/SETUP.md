@@ -2,14 +2,14 @@
 
 This is a lab-development guide, not a production deployment procedure. Read [SECURITY_AUDIT](SECURITY_AUDIT.md) and [ROADMAP](ROADMAP.md) first.
 
-Use a disposable Windows environment with a compatible .NET 8 SDK. `global.json` pins the 8.0 feature band policy. Both application projects target `net8.0-windows`; Dock requires WPF. Do not claim XP/net35 support.
+Use a disposable Windows environment with the .NET 10 SDK. `global.json` allows newer stable .NET 10 feature bands. Both applications and their test projects target `net10.0-windows`. VaxDock uses WPF. Check the exact Windows edition and build against the [Microsoft support matrix](https://learn.microsoft.com/en-us/dotnet/core/install/windows) before qualifying a deployment.
 
 From the repository root, the intended baseline commands are:
 
 ```powershell
 dotnet restore Tests/VaxAgent.Tests/VaxAgent.Tests.csproj
 dotnet restore Tests/VaxDock.Tests/VaxDock.Tests.csproj
-dotnet build VaxAgent/VaxAgent.csproj -f net8.0-windows -c Release
+dotnet build VaxAgent/VaxAgent.csproj -c Release
 dotnet build VaxDock/VaxDock.csproj -c Release
 dotnet test Tests/VaxAgent.Tests/VaxAgent.Tests.csproj -c Release
 dotnet test Tests/VaxDock.Tests/VaxDock.Tests.csproj -c Release
