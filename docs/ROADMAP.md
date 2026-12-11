@@ -59,3 +59,38 @@ Write schema/envelope fixtures before replacing readers. Back up the database wi
 ## First assignment to the next model
 
 Start with work package 0 and a separate package 1 change. Establish what actually builds and runs on Windows, correct CI/package targets, remove fake release-success conditions, and constrain the baseline to local collection. Include adversarial exit/path/egress checks. Document unresolved key ownership as a blocker; do not invent a hardware integration or merely hide the warning. Proceed to package 2 only with an explicit, reviewable trust and migration design.
+
+## Verify the VaxDrive USB throughout a plant visit
+
+Proposed work for VaxDrive-issued collector media. Follow the existing work package order. Establish the Windows baseline in packages 0 and 1, agree on signing and import contracts in package 2, then qualify the full visit in package 6. Carry the existing collector CLI, non-destructive USB preparation, VAX1 reader, Dock triage and exports through the same regression tests. Keep unsigned engineering builds available for development.
+
+### Before the visit — issue the USB from VaxDock
+
+1. At release time, produce a manifest listing the collector version, release sequence, target platform, and every file in the release directory with its relative path, byte length and SHA-256 hash. Sign the manifest with a publisher key held off the USB. Use the existing [bundle contract](AirGapBundleManifest.md) and [trust and migration decisions](ADR-001-TRUST-AND-MIGRATION.md).
+2. Give Dock the trusted public key through a separate installation or enrollment step. On issue, verify the signature and the site's approved release sequence. Use the existing preparation flow to copy into a new directory. Read the copy back and check the exact file set, including the launcher and its dependencies. Keep writable results outside that directory.
+3. After verification succeeds, record a visit ID, media asset label, operator, destination, issue time and signed manifest digest in Dock. Show the verified release version. If preparation fails, show the reason and leave the visit unissued. Use the asset label to track custody. Labels and USB serial numbers can be copied.
+
+**Acceptance.** Issue a valid release offline. Repeat with a changed executable and matching replacement hash list, an unknown signer, an old release below the site minimum, an extra file, and removal during copying. Each failed case must leave existing USB files intact and produce no successful issue record.
+
+### At the plant — verify the copy that will run
+
+1. For sites that permit it, plant IT installs a checker and trusted publisher keys on the Windows endpoint before the visit. The operator starts this checker from the host. The USB supplies the release files.
+2. Copy the release into a fresh host directory protected against changes by ordinary users. Verify the complete staged copy and launch the collector from that directory only after verification succeeds. Reject unexpected files, unsafe paths and links that could redirect reads or writes. Keep existing scan arguments, output destination, cancellation and exit status working.
+3. Record where verification happened, the release digest, the outcome and any failure reason. At sites that prohibit the checker or local staging, retain the existing operator workflow and show “Last verified at Dock” with the issue time. Keep endpoint-reported events identifiable as such when Dock imports them.
+
+**Acceptance.** On an offline Windows test host, change a file after issue, swap or unplug the USB during staging, and interrupt the checker before launch. A partial or unverified collector must never start. For a valid run, confirm the collector uses the verified staged files, returns its normal exit status and produces importable evidence. Document local writes and cleanup after success, failure or power loss.
+
+### After the visit — check the return and import evidence
+
+1. In Dock, select the original visit and compare the returned release directory with the signed manifest recorded at issue. Show added, missing and changed files. Record incomplete inspection if media is removed. Keep the original issue record available.
+2. Inspect results as untrusted input through the existing bounded importer. Record the return check separately from the evidence import. If the release changed, flag the visit for review and retain the evidence provenance. A successful import alone must never clear that flag.
+3. Show the analyst the issued version, last verification location, returned release condition, and completed, partial or failed collector checks. Keep prior VAX1 imports readable, including records created before visit IDs existed. Show unavailable visit details as unknown.
+
+**Acceptance.** Exercise an unchanged return, changed collector, missing results, full disk, interrupted import, repeated return and reused scan ID with different content. Retrying a return must preserve the original issue record and avoid duplicate evidence. Verify that existing triage and exports can still read both historical and newly associated scans.
+
+### Decisions and evidence required before the pilot
+
+- **Release owner and plant IT** must agree who holds the signing key, how sites enroll replacement keys, and how disconnected hosts receive revocations and minimum release versions. Test key rotation and document how an operator recognizes stale trust information.
+- **Plant IT** must identify which endpoints allow installation and staging, the permitted privileges, local storage budget and cleanup policy. Exercise both endpoint verification and Dock-only verification with operators.
+- **Hardware owner** must qualify the actual USB model, available write protection and writable result layout. The signed release check covers the collector files. Malware inspection of arbitrary media, device firmware assurance and endpoint-wide USB blocking each require separate controls.
+- **Release gate.** Run an issue-to-return drill on representative hardware and retain the Windows build, release digest, verification outcomes, elapsed time, observed host writes and network traffic. Repeat with a historical evidence fixture and confirm the analyst can still complete the existing review workflow.
