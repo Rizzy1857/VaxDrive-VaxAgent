@@ -16,7 +16,10 @@ public partial class Dashboard : Window
     public Dashboard()
     {
         InitializeComponent();
-        UsbRegistryButton.Visibility = App.UsbPilotEnabled ? Visibility.Visible : Visibility.Collapsed;
+        UsbRegistryButton.Visibility = App.UsbPilotEnabled && App.Session.Allows(DockPermission.ManageRegistration)
+            ? Visibility.Visible : Visibility.Collapsed;
+        if (App.Session.Managed)
+            Title += $" - {App.Session.Name}";
         Loaded += Dashboard_Loaded;
         App.Detector.OnIngestCompleted += OnIngestCompleted;
         App.Detector.UsbStatusChanged += OnUsbStatusChanged;
@@ -43,6 +46,9 @@ public partial class Dashboard : Window
 
     private void RefreshData()
     {
+        if (!App.Session.Allows(DockPermission.Review))
+            return;
+
         var summaries = App.DeviceRepo.GetDeviceSummaries();
         DevicesGrid.ItemsSource = summaries;
         TotalDevicesText.Text = summaries.Count.ToString();
@@ -83,6 +89,9 @@ public partial class Dashboard : Window
 
     private void Export_Click(object sender, RoutedEventArgs e)
     {
+        if (!App.Session.Allows(DockPermission.Export))
+            return;
+
         string path = System.IO.Path.Combine(System.AppDomain.CurrentDomain.BaseDirectory, "FindingsExport.csv");
         var exporter = new VaxDrive.VaxDock.Services.ExportService();
         exporter.ExportFindingsCsv(path);
@@ -91,6 +100,9 @@ public partial class Dashboard : Window
 
     private async void ActionCards_SyncClicked(object sender, EventArgs e)
     {
+        if (!App.Session.Allows(DockPermission.Intelligence))
+            return;
+
         string apiKey = NvdApiKeyBox.Password.Trim();
 
         SyncProgressBar.Visibility = Visibility.Visible;
@@ -125,6 +137,9 @@ public partial class Dashboard : Window
 
     private void ActionCards_ViewClicked(object sender, EventArgs e)
     {
+        if (!App.Session.Allows(DockPermission.Intelligence))
+            return;
+
         var syncedWindow = new SyncedDefinitions();
         syncedWindow.Owner = this;
         syncedWindow.ShowDialog();
@@ -132,11 +147,17 @@ public partial class Dashboard : Window
 
     private async void ActionCards_PrepareClicked(object sender, EventArgs e)
     {
+        if (!App.Session.Allows(DockPermission.MaintainMedia))
+            return;
+
         if (App.UsbPilotEnabled)
         {
             await CheckPilotUsbAsync();
             return;
         }
+
+        if (App.Session.Managed && !App.Session.Allows(DockPermission.Publish))
+            return;
 
         DockMedia? media;
         try
@@ -247,6 +268,9 @@ public partial class Dashboard : Window
 
     private void UsbRegistry_Click(object sender, RoutedEventArgs e)
     {
+        if (!App.Session.Allows(DockPermission.ManageRegistration))
+            return;
+
         if (App.UsbRegistrations is not { } registry)
             return;
 
@@ -263,6 +287,7 @@ public partial class Dashboard : Window
     private async Task CheckPilotUsbAsync()
     {
         ActionCards.IsEnabled = false;
+        bool attemptedReturn = false;
         try
         {
             DockMedia[] candidates = DockMedia.FindAll().Take(2).ToArray();
@@ -284,33 +309,63 @@ public partial class Dashboard : Window
                     : $"USB check blocked. Registration is {registrationStatus.ToLowerInvariant()}.";
                 return;
             }
-            var confirmation = MessageBox.Show($"Run the pilot malware check on {media.Root}?",
+            UsbVisitStore? visits = App.UsbVisits;
+            var pending = visits?.PendingCleanup(media.VolumePath) ?? Array.Empty<PendingUsbCleanup>();
+            UsbClosureCheckpoint? closure = pending.Count == 0 ? visits?.FindClosureCheckpoint(media.VolumePath) : null;
+            string prompt = closure is not null
+                ? $"Close visit {closure.VisitId:N}? Confirm all expected results are accounted for by its {closure.Sequence} archived and retired result(s). Dock will screen the drive and recheck the returned receipts."
+                : pending.Count == 0
+                ? $"Scan {media.Root} and archive any verified return evidence?"
+                : $"Scan {media.Root}, archive verified return evidence, and retire {pending.Count} previously archived result file(s)?";
+            var confirmation = MessageBox.Show(prompt,
                 "Update USB", MessageBoxButton.OKCancel, MessageBoxImage.Question);
             if (confirmation != MessageBoxResult.OK)
                 return;
 
             UsbStatusText.Text = $"USB pilot check pending scan by {App.UsbGate.ScannerNames}.";
-            string? failure = await App.UsbGate.RunAsync(media, (_, _) => Task.CompletedTask,
-                CancellationToken.None);
+            int retired = 0;
+            int archived = 0;
+            attemptedReturn = true;
+            string? failure = await App.UsbGate.RunAsync(media, (_, token) => Task.Run(() =>
+            {
+                if (visits is null)
+                    return;
+
+                archived = UsbReturnImport.Import(visits, media, token, closure);
+
+                foreach (PendingUsbCleanup item in pending)
+                {
+                    token.ThrowIfCancellationRequested();
+                    UsbResultRetirement.Retire(visits, media, item);
+                    retired++;
+                }
+            }, token), CancellationToken.None);
             if (failure is null && registry?.StatusFor(media.VolumePath) != "Active")
                 failure = "USB registration changed during the scan.";
 
             UsbStatusText.Text = failure is null
-                ? $"{App.UsbGate.ScannerNames} reported no detections. Signed USB issuance is unavailable."
+                ? closure is not null
+                    ? $"Visit {closure.VisitId:N} closed. The cleared reservation is available for a future issue."
+                    : $"{App.UsbGate.ScannerNames} reported no detections. Archived {archived} new result file(s) and recorded retirement for {retired}."
                 : $"USB pilot check blocked. {failure}";
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException or System.Security.Cryptography.CryptographicException or System.Text.Json.JsonException)
         {
             UsbStatusText.Text = $"USB pilot check failed. {ex.Message}";
         }
         finally
         {
             ActionCards.IsEnabled = true;
+            if (attemptedReturn)
+                RefreshData();
         }
     }
 
     private void Filter_Changed(object sender, RoutedEventArgs e)
     {
+        if (!App.Session.Allows(DockPermission.Review))
+            return;
+
         if (DevicesGrid == null || App.DeviceRepo == null) return;
 
         string deviceFilter = FilterDeviceBox.Text.ToLowerInvariant();
@@ -341,6 +396,9 @@ public partial class Dashboard : Window
 
     private void DevicesGrid_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
+        if (!App.Session.Allows(DockPermission.Review))
+            return;
+
         if (DevicesGrid.SelectedItem is DeviceSummary selectedDevice)
         {
             var detailWindow = new DeviceDetail(selectedDevice.Id);

@@ -41,6 +41,7 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
                 <!-- Row 0: Labels -->
@@ -54,6 +55,8 @@
                 <TextBlock x:Name="DefinitionsAgeText" Grid.Row="1" Grid.Column="1" Text="Unknown" VerticalAlignment="Center"/>
                 <TextBlock x:Name="CompletenessText" Grid.Row="1" Grid.Column="2" Text="Unknown" VerticalAlignment="Center"/>
                 
+                <TextBlock x:Name="ProvenanceText" Grid.Row="2" Grid.ColumnSpan="4" Text="Evidence provenance unknown" TextWrapping="Wrap" Margin="0,8,10,0"/>
+
                 <ComboBox x:Name="CriticalityCombo" Grid.Row="1" Grid.Column="3" Width="130" HorizontalAlignment="Left" SelectionChanged="Criticality_Changed" VerticalAlignment="Center">
                     <ComboBoxItem Content="CRITICAL"/>
                     <ComboBoxItem Content="HIGH"/>

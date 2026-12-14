@@ -73,3 +73,19 @@ CREATE TABLE IF NOT EXISTS ScanHealthErrors (
 CREATE INDEX IF NOT EXISTS idx_findings_device ON Findings(DeviceId);
 CREATE INDEX IF NOT EXISTS idx_findings_severity ON Findings(Severity);
 CREATE INDEX IF NOT EXISTS idx_scans_device ON Scans(DeviceId, Timestamp DESC);
+
+CREATE TABLE IF NOT EXISTS DockAuditEvents (
+    LocalSequence INTEGER PRIMARY KEY AUTOINCREMENT,
+    EventId TEXT NOT NULL UNIQUE,
+    EventVersion INTEGER NOT NULL CHECK (EventVersion = 1),
+    EventType TEXT NOT NULL,
+    ScanId TEXT NOT NULL,
+    OccurredAt TEXT NOT NULL,
+    OriginTrust TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS DockAuditOutbox (
+    EventId TEXT PRIMARY KEY NOT NULL REFERENCES DockAuditEvents(EventId),
+    QueuedAt TEXT NOT NULL,
+    AcknowledgedAt TEXT
+);

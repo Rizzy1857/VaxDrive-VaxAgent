@@ -57,3 +57,9 @@ Deploy the public certificate to Local Computer → Personal on approved Agent h
 For rotation, enroll a new certificate under a new GUID before switching the current recipient. Retain approved prior pins and protected private keys on Dock for archive recovery. Test backup and recovery under the site's key custody policy before enabling VAX2 writes.
 
 After enrolling the certificates, use `VaxAgent.exe --scan-vax2 [drive-root]` for recipient-encrypted evidence. Missing key policy fails the scan request. Dock's screened import recognizes both envelope formats. It resolves VAX2 keys through machine policy and records recipient-only provenance. The existing `--scan` command writes legacy VAX1 evidence.
+
+### Managed Dock sign-in
+
+Create `HKLM\SOFTWARE\Policies\VaxDrive\DockAccess` in the 64-bit registry to enable Windows-session access checks. Set each configured REG_SZ role value to an approved Windows group SID. Supported values are `Administrator`, `Analyst`, `FieldEngineer`, `Auditor` and `Publisher`. Restart Dock after changing policy or Windows group membership.
+
+The Publisher grant is separate from the Administrator role and requires an additional Dock role to open the app. Managed mode checks access before opening the database, suppresses legacy automatic imports and gates dashboard actions by role. Use a single approved site database for this stage. Site-scoped data access, account management, reauthentication and session expiry remain open.

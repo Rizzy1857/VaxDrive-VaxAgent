@@ -1,3 +1,4 @@
+using VaxDrive.VaxDock.Services;
 using System.Windows;
 using VaxDrive.Models;
 using VaxDrive.VaxDock.Data;
@@ -22,6 +23,9 @@ public partial class RemediationCardView : Window
 
     private void Escalate_Click(object sender, RoutedEventArgs e)
     {
+        if (!App.Session.Allows(DockPermission.Triage))
+            return;
+
         _stateManager.Escalate(_findingId);
         MessageBox.Show("Finding escalated.", "Status Updated", MessageBoxButton.OK, MessageBoxImage.Information);
         Close();
@@ -29,6 +33,9 @@ public partial class RemediationCardView : Window
 
     private void Resolve_Click(object sender, RoutedEventArgs e)
     {
+        if (!App.Session.Allows(DockPermission.Triage))
+            return;
+
         _stateManager.MarkResolved(_findingId);
         MessageBox.Show("Finding marked as resolved.", "Status Updated", MessageBoxButton.OK, MessageBoxImage.Information);
         Close();

@@ -1,3 +1,4 @@
+using VaxDrive.VaxDock.Services;
 using System.Linq;
 using System.Windows;
 using System.Windows.Input;
@@ -27,25 +28,33 @@ public partial class DeviceDetail : Window
             CompletenessText.Text = latest.Completeness;
             DefinitionsAgeText.Text = string.IsNullOrEmpty(latest.DefinitionsPackGenerated) ? "Unknown" : latest.DefinitionsPackGenerated;
             LastScanText.Text = latest.Timestamp;
+            ProvenanceText.Text = latest.EnvelopeTrust switch
+            {
+                ScanRepository.ReceiptVerifiedTrust => "Workstation signature verified",
+                "vax2-recipient-only" => "Recipient-encrypted evidence with unverified workstation origin",
+                "legacy-self-keyed-vax1" => "Legacy evidence with unverified workstation origin",
+                _ => "Evidence provenance unknown"
+            };
 
             // Determine status
-            bool isStale = DateTime.TryParse(latest.Timestamp, out DateTime scanTime) && (DateTime.UtcNow - scanTime).TotalDays > 30;
+            bool isStale = DateTimeOffset.TryParse(latest.Timestamp, out var scanTime) &&
+                (DateTimeOffset.UtcNow - scanTime).TotalDays > 30;
             bool isIncomplete = latest.Completeness != "100%";
-            bool isHighRisk = latest.RiskScore > 75;
+            bool verified = latest.EnvelopeTrust == ScanRepository.ReceiptVerifiedTrust;
 
             if (isStale)
             {
                 AssessmentStatusText.Text = "STALE";
                 AssessmentStatusText.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Colors.Gray);
             }
-            else if (isIncomplete || isHighRisk)
+            else if (isIncomplete || !verified || latest.OpenFindingCount > 0)
             {
-                AssessmentStatusText.Text = "WARNING";
+                AssessmentStatusText.Text = isIncomplete ? "INCOMPLETE" : !verified ? "ORIGIN UNVERIFIED" : "FINDINGS PRESENT";
                 AssessmentStatusText.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 165, 0)); // Orange
             }
             else
             {
-                AssessmentStatusText.Text = "HEALTHY";
+                AssessmentStatusText.Text = "NO ACTIVE FINDINGS";
                 AssessmentStatusText.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(51, 255, 107)); // Green
             }
         }
@@ -67,6 +76,9 @@ public partial class DeviceDetail : Window
 
     private void Criticality_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
     {
+        if (!App.Session.Allows(DockPermission.Triage))
+            return;
+
         if (CriticalityCombo.SelectedItem is System.Windows.Controls.ComboBoxItem selectedItem && selectedItem.Content != null)
         {
             App.DeviceRepo.UpdateAssetCriticality(_deviceId, selectedItem.Content?.ToString() ?? "UNCLASSIFIED");
@@ -75,6 +87,9 @@ public partial class DeviceDetail : Window
 
     private void Suppress_Click(object sender, RoutedEventArgs e)
     {
+        if (!App.Session.Allows(DockPermission.Triage))
+            return;
+
         if (FindingsGrid.SelectedItem is FindingDto selectedFinding)
         {
             // Defaulting to 30 days mandatory expiry for MVP
@@ -139,6 +154,9 @@ public partial class DeviceDetail : Window
 
     private void ExportCsv_Click(object sender, RoutedEventArgs e)
     {
+        if (!App.Session.Allows(DockPermission.Export))
+            return;
+
         var sfd = new Microsoft.Win32.SaveFileDialog
         {
             Filter = "CSV files (*.csv)|*.csv",
@@ -154,6 +172,9 @@ public partial class DeviceDetail : Window
 
     private void ExportPdf_Click(object sender, RoutedEventArgs e)
     {
+        if (!App.Session.Allows(DockPermission.Export))
+            return;
+
         var exporter = new VaxDrive.VaxDock.Services.ExportService();
         // Uses PrintDialog to "print to PDF" per the roadmap
         exporter.ExportDevicePdf(_deviceId, string.Empty);

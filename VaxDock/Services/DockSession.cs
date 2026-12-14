@@ -1,0 +1,104 @@
+﻿using System.Security;
+using System.Security.Principal;
+using Microsoft.Win32;
+
+namespace VaxDrive.VaxDock.Services;
+
+[Flags]
+internal enum DockPermission
+{
+    Review = 1,
+    Triage = 2,
+    Export = 4,
+    Intelligence = 8,
+    MaintainMedia = 16,
+    ManageRegistration = 32,
+    Publish = 64
+}
+
+internal sealed class DockSession
+{
+    private const DockPermission All = DockPermission.Review | DockPermission.Triage | DockPermission.Export |
+        DockPermission.Intelligence | DockPermission.MaintainMedia | DockPermission.ManageRegistration | DockPermission.Publish;
+
+    internal static DockSession Engineering { get; } = new("Engineering session", All, false);
+    private readonly DockPermission _permissions;
+
+    private DockSession(string name, DockPermission permissions, bool managed)
+    {
+        Name = name;
+        _permissions = permissions;
+        Managed = managed;
+    }
+
+    internal string Name { get; }
+    internal bool Managed { get; }
+    internal bool Allows(DockPermission permission) => (_permissions & permission) == permission;
+
+    internal static DockSession Open()
+    {
+        using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+        using var policy = machine.OpenSubKey(@"SOFTWARE\Policies\VaxDrive\DockAccess");
+        if (policy is null)
+            return Engineering;
+
+        using WindowsIdentity identity = WindowsIdentity.GetCurrent();
+        if (!identity.IsAuthenticated || identity.IsAnonymous || identity.IsGuest || identity.IsSystem ||
+            identity.User is null)
+            throw new SecurityException("Dock requires an authenticated employee Windows session.");
+
+        var principal = new WindowsPrincipal(identity);
+        var roles = new List<string>();
+        foreach (string name in new[] { "Administrator", "Analyst", "FieldEngineer", "Auditor", "Publisher" })
+        {
+            object? setting = policy.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+            if (setting is null)
+                continue;
+            if (setting is not string sidText)
+                throw new SecurityException($"Dock role {name} requires a Windows group SID.");
+
+            SecurityIdentifier sid;
+            try { sid = new SecurityIdentifier(sidText); }
+            catch (ArgumentException ex) { throw new SecurityException($"Dock role {name} has an invalid SID.", ex); }
+            if (principal.IsInRole(sid))
+                roles.Add(name);
+        }
+
+        return FromRoles(identity.Name, roles);
+    }
+
+    internal static DockSession FromRoles(string name, IEnumerable<string> roles)
+    {
+        DockPermission permissions = 0;
+        bool publisher = false;
+        foreach (string role in roles)
+        {
+            switch (role)
+            {
+                case "Administrator":
+                    permissions |= All & ~DockPermission.Publish;
+                    break;
+                case "Analyst":
+                    permissions |= DockPermission.Review | DockPermission.Triage | DockPermission.Export | DockPermission.Intelligence;
+                    break;
+                case "FieldEngineer":
+                    permissions |= DockPermission.MaintainMedia;
+                    break;
+                case "Auditor":
+                    permissions |= DockPermission.Review;
+                    break;
+                case "Publisher":
+                    publisher = true;
+                    break;
+            }
+        }
+
+        if (permissions == 0)
+            throw new SecurityException("This Windows account has no assigned Dock role.");
+
+        if (publisher)
+            permissions |= DockPermission.Publish;
+
+        return new DockSession(name, permissions, true);
+    }
+}

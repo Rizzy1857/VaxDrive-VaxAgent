@@ -1,0 +1,522 @@
+using System.IO;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+using VaxDrive.Shared.Usb;
+using VaxDrive.Shared.Evidence;
+
+namespace VaxDrive.VaxDock.Data;
+
+internal sealed record PendingUsbCleanup(Guid VisitId, long Sequence, Guid ScanId, long Length);
+
+internal sealed record UsbReturnVisit(Guid Id, byte[] Issue, byte[] Signature, byte[] WorkstationKey);
+internal sealed record UsbClosureCheckpoint(Guid VisitId, long Sequence, string ReceiptDigest);
+internal sealed record StoredUsbReceipt(byte[] Payload, byte[] Signature, bool Retired);
+
+internal sealed class UsbVisitStore
+{
+    private readonly string _connectionString;
+
+    internal UsbVisitStore(string databasePath)
+    {
+        _connectionString = new SqliteConnectionStringBuilder { DataSource = databasePath, ForeignKeys = true }.ToString();
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            CREATE TABLE IF NOT EXISTS UsbVisits (
+                VisitId TEXT PRIMARY KEY NOT NULL,
+                MediaId TEXT NOT NULL REFERENCES UsbRegistrations(Id),
+                WorkstationId TEXT NOT NULL,
+                WorkstationKeyDigest TEXT NOT NULL,
+                IssueSequence INTEGER NOT NULL,
+                IssuePayload BLOB NOT NULL,
+                IssueSignature BLOB NOT NULL,
+                LastSequence INTEGER NOT NULL DEFAULT 0,
+                LastReceiptDigest TEXT,
+                UNIQUE (MediaId, IssueSequence)
+            );
+            DROP INDEX IF EXISTS UsbVisits_OneReservationPerMedia;
+            CREATE TABLE IF NOT EXISTS UsbVisitReceipts (
+                VisitId TEXT NOT NULL REFERENCES UsbVisits(VisitId),
+                Sequence INTEGER NOT NULL,
+                ScanId TEXT NOT NULL UNIQUE,
+                Payload BLOB NOT NULL,
+                Signature BLOB NOT NULL,
+                PRIMARY KEY (VisitId, Sequence)
+            );
+            CREATE TABLE IF NOT EXISTS UsbEvidenceArchive (
+                VisitId TEXT NOT NULL,
+                Sequence INTEGER NOT NULL,
+                SourceDigest TEXT NOT NULL,
+                EncryptedResult BLOB NOT NULL,
+                PRIMARY KEY (VisitId, Sequence),
+                FOREIGN KEY (VisitId, Sequence) REFERENCES UsbVisitReceipts(VisitId, Sequence)
+            );
+            CREATE TABLE IF NOT EXISTS UsbCleanupIntents (
+                VisitId TEXT NOT NULL,
+                Sequence INTEGER NOT NULL,
+                VolumePath TEXT NOT NULL,
+                SourceDigest TEXT NOT NULL,
+                PreparedAt TEXT NOT NULL,
+                PRIMARY KEY (VisitId, Sequence),
+                FOREIGN KEY (VisitId, Sequence) REFERENCES UsbEvidenceArchive(VisitId, Sequence)
+            );
+            CREATE TABLE IF NOT EXISTS UsbVisitCleanup (
+                VisitId TEXT NOT NULL,
+                Sequence INTEGER NOT NULL,
+                SourceDigest TEXT NOT NULL,
+                RetiredAt TEXT NOT NULL,
+                PRIMARY KEY (VisitId, Sequence),
+                FOREIGN KEY (VisitId, Sequence) REFERENCES UsbEvidenceArchive(VisitId, Sequence)
+            );
+            CREATE TABLE IF NOT EXISTS UsbVisitClosures (
+                VisitId TEXT PRIMARY KEY NOT NULL REFERENCES UsbVisits(VisitId),
+                ClosedAt TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS UsbVisitWorkstationKeys (
+                VisitId TEXT PRIMARY KEY NOT NULL REFERENCES UsbVisits(VisitId),
+                PublicKey BLOB NOT NULL
+            );
+            """;
+        command.ExecuteNonQuery();
+        transaction.Commit();
+    }
+
+    internal UsbIssue Reserve(string registrationId, Guid workstationId, byte[] payload, byte[] signature,
+        ECDsa trustedIssuer, ECDsa enrolledWorkstationKey, DateTimeOffset now)
+    {
+        if (!Guid.TryParseExact(registrationId, "N", out Guid mediaId) || workstationId == Guid.Empty)
+            throw new InvalidDataException("An enrolled media ID and assigned workstation are required.");
+
+        if (enrolledWorkstationKey.KeySize != 256)
+            throw new InvalidDataException("The enrolled workstation key must be P-256.");
+
+        UsbIssue issue = SignedUsbRecords.VerifyIssue(payload, signature, trustedIssuer, mediaId, 1, now);
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO UsbVisits (VisitId, MediaId, WorkstationId, WorkstationKeyDigest, IssueSequence, IssuePayload, IssueSignature)
+            SELECT @visit, Id, @workstation, @keyDigest, @sequence, @payload, @signature
+            FROM UsbRegistrations WHERE Id = @media AND Status = 'Active'
+              AND NOT EXISTS (
+                SELECT 1 FROM UsbVisits v LEFT JOIN UsbVisitClosures c ON c.VisitId = v.VisitId
+                WHERE v.MediaId = @media AND (c.VisitId IS NULL OR v.IssueSequence >= @sequence)
+              )
+            ON CONFLICT DO NOTHING
+            """;
+        command.Parameters.AddWithValue("@visit", issue.VisitId.ToString("N"));
+        command.Parameters.AddWithValue("@media", registrationId);
+        command.Parameters.AddWithValue("@workstation", workstationId.ToString("N"));
+        command.Parameters.AddWithValue("@keyDigest", Convert.ToHexString(SHA256.HashData(enrolledWorkstationKey.ExportSubjectPublicKeyInfo())));
+        command.Parameters.AddWithValue("@sequence", issue.Sequence);
+        command.Parameters.AddWithValue("@payload", payload);
+        command.Parameters.AddWithValue("@signature", signature);
+        if (command.ExecuteNonQuery() == 0)
+        {
+            command.CommandText = """
+                SELECT EXISTS(SELECT 1 FROM UsbVisits v JOIN UsbRegistrations r ON r.Id = v.MediaId
+                WHERE v.VisitId = @visit AND v.MediaId = @media AND v.WorkstationId = @workstation
+                  AND NOT EXISTS (SELECT 1 FROM UsbVisitClosures c WHERE c.VisitId = v.VisitId)
+                  AND v.WorkstationKeyDigest = @keyDigest AND v.IssuePayload = @payload AND v.IssueSignature = @signature AND r.Status = 'Active')
+                """;
+            if (Convert.ToInt64(command.ExecuteScalar()) != 1)
+                throw new InvalidDataException("Media is inactive or already has a conflicting visit reservation.");
+        }
+
+        command.CommandText = """
+            INSERT INTO UsbVisitWorkstationKeys (VisitId, PublicKey) VALUES (@visit, @publicKey)
+            ON CONFLICT(VisitId) DO NOTHING
+            """;
+        command.Parameters.AddWithValue("@publicKey", enrolledWorkstationKey.ExportSubjectPublicKeyInfo());
+        command.ExecuteNonQuery();
+        transaction.Commit();
+        return issue;
+    }
+
+    // Commits verified encrypted bytes and their checkpoint. Media cleanup is a separate operation.
+    internal UsbReceipt RecordVerifiedReceipt(Guid visitId, byte[] payload, byte[] signature,
+        ReadOnlySpan<byte> encryptedResult, ECDsa trustedWorkstationKey, Action<UsbReceipt, SqliteConnection, SqliteTransaction>? indexEvidence = null)
+    {
+        if (encryptedResult.Length > MaximumArchiveBytes)
+            throw new InvalidDataException("Encrypted results exceed the archive size limit.");
+
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT v.WorkstationId, v.IssuePayload, v.LastSequence, v.LastReceiptDigest, v.WorkstationKeyDigest
+            FROM UsbVisits v JOIN UsbRegistrations r ON r.Id = v.MediaId
+            WHERE v.VisitId = @visit AND r.Status = 'Active'
+              AND NOT EXISTS (SELECT 1 FROM UsbVisitClosures c WHERE c.VisitId = v.VisitId)
+            """;
+        command.Parameters.AddWithValue("@visit", visitId.ToString("N"));
+        Guid workstationId;
+        byte[] issuePayload;
+        long lastSequence;
+        string? previousDigest;
+        using (var reader = command.ExecuteReader())
+        {
+            if (!reader.Read())
+                throw new InvalidDataException("No active registration exists for the visit.");
+
+            if (!string.Equals(reader.GetString(4), Convert.ToHexString(SHA256.HashData(trustedWorkstationKey.ExportSubjectPublicKeyInfo())), StringComparison.Ordinal))
+                throw new CryptographicException("The receipt signer does not match the workstation reserved for this visit.");
+
+            workstationId = Guid.ParseExact(reader.GetString(0), "N");
+            issuePayload = reader.GetFieldValue<byte[]>(1);
+            lastSequence = reader.GetInt64(2);
+            previousDigest = reader.IsDBNull(3) ? null : reader.GetString(3);
+        }
+
+        UsbIssue issue = JsonSerializer.Deserialize<UsbIssue>(issuePayload)
+            ?? throw new InvalidDataException("Stored issue payload is missing.");
+        if (issue.VisitId != visitId || lastSequence == long.MaxValue)
+            throw new InvalidDataException("Stored visit checkpoint is invalid.");
+
+        string issueDigest = Convert.ToHexString(SHA256.HashData(issuePayload));
+        UsbReceipt receipt = SignedUsbRecords.VerifyReceiptAndResult(payload, signature, trustedWorkstationKey,
+            issue, issueDigest, workstationId, lastSequence + 1, previousDigest, encryptedResult);
+        indexEvidence?.Invoke(receipt, connection, transaction);
+
+        command.CommandText = """
+            INSERT INTO UsbVisitReceipts (VisitId, Sequence, ScanId, Payload, Signature)
+            VALUES (@visit, @sequence, @scan, @payload, @signature)
+            ON CONFLICT DO NOTHING
+            """;
+        command.Parameters.AddWithValue("@sequence", receipt.Sequence);
+        command.Parameters.AddWithValue("@scan", receipt.ScanId.ToString("N"));
+        command.Parameters.AddWithValue("@payload", payload);
+        command.Parameters.AddWithValue("@signature", signature);
+        if (command.ExecuteNonQuery() != 1)
+            throw new InvalidDataException("The scan ID or receipt sequence is already recorded.");
+
+        command.CommandText = """
+            INSERT INTO UsbEvidenceArchive (VisitId, Sequence, SourceDigest, EncryptedResult)
+            VALUES (@visit, @sequence, @sourceDigest, @encryptedResult)
+            """;
+        command.Parameters.AddWithValue("@sourceDigest", receipt.Result.Sha256);
+        command.Parameters.AddWithValue("@encryptedResult", encryptedResult.ToArray());
+        command.ExecuteNonQuery();
+
+        byte[] readBack = ReadArchive(connection, transaction, visitId, receipt.Sequence);
+        if (readBack.Length != receipt.Result.Length || !MatchesDigest(readBack, receipt.Result.Sha256))
+            throw new InvalidDataException("Archive read-back does not match the signed result.");
+
+        command.CommandText = """
+            UPDATE UsbVisits SET LastSequence = @sequence, LastReceiptDigest = @digest
+            WHERE VisitId = @visit AND LastSequence = @previous
+            """;
+        command.Parameters.AddWithValue("@digest", Convert.ToHexString(SHA256.HashData(payload)));
+        command.Parameters.AddWithValue("@previous", lastSequence);
+        if (command.ExecuteNonQuery() != 1)
+            throw new InvalidDataException("The visit checkpoint changed during verification.");
+
+        transaction.Commit();
+        return receipt;
+    }
+
+    // The VAX2 header and tag plus the maximum wrapped-key length.
+    private const int MaximumArchiveBytes = Vax2Envelope.MaximumPlaintextBytes + 76 + 16 + ushort.MaxValue;
+
+    internal byte[] ReadArchive(Guid visitId, long sequence)
+    {
+        using var connection = Open();
+        return ReadArchive(connection, null, visitId, sequence);
+    }
+
+    internal UsbReturnVisit? FindReturnVisit(string volumePath)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT v.VisitId, v.IssuePayload, v.IssueSignature, k.PublicKey, v.WorkstationKeyDigest
+            FROM UsbVisits v JOIN UsbRegistrations r ON r.Id = v.MediaId
+            LEFT JOIN UsbVisitWorkstationKeys k ON k.VisitId = v.VisitId
+            WHERE r.VolumePath = @volume AND r.Status = 'Active'
+              AND NOT EXISTS (SELECT 1 FROM UsbVisitClosures c WHERE c.VisitId = v.VisitId)
+            """;
+        command.Parameters.AddWithValue("@volume", volumePath);
+        using var reader = command.ExecuteReader();
+        if (!reader.Read())
+            return null;
+
+        if (reader.IsDBNull(3))
+            throw new InvalidDataException("The reserved visit has no stored workstation public key.");
+
+        byte[] publicKey = reader.GetFieldValue<byte[]>(3);
+        if (!MatchesDigest(publicKey, reader.GetString(4)))
+            throw new CryptographicException("The stored workstation public key does not match the visit pin.");
+
+        var visit = new UsbReturnVisit(Guid.ParseExact(reader.GetString(0), "N"),
+            reader.GetFieldValue<byte[]>(1), reader.GetFieldValue<byte[]>(2), publicKey);
+        if (reader.Read())
+            throw new InvalidDataException("More than one active return visit matches this volume.");
+
+        return visit;
+    }
+
+    internal StoredUsbReceipt? FindRecordedReceipt(Guid visitId, long sequence)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT r.Payload, r.Signature, c.VisitId FROM UsbVisitReceipts r
+            LEFT JOIN UsbVisitCleanup c ON c.VisitId = r.VisitId AND c.Sequence = r.Sequence
+            WHERE r.VisitId = @visit AND r.Sequence = @sequence
+            """;
+        command.Parameters.AddWithValue("@visit", visitId.ToString("N"));
+        command.Parameters.AddWithValue("@sequence", sequence);
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? new(reader.GetFieldValue<byte[]>(0), reader.GetFieldValue<byte[]>(1), !reader.IsDBNull(2)) : null;
+    }
+
+    internal IReadOnlyList<PendingUsbCleanup> PendingCleanup(string volumePath)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT a.VisitId, a.Sequence, receipt.ScanId, length(a.EncryptedResult)
+            FROM UsbEvidenceArchive a
+            JOIN UsbVisitReceipts receipt ON receipt.VisitId = a.VisitId AND receipt.Sequence = a.Sequence
+            JOIN UsbVisits v ON v.VisitId = a.VisitId JOIN UsbRegistrations r ON r.Id = v.MediaId
+            LEFT JOIN UsbVisitCleanup c ON c.VisitId = a.VisitId AND c.Sequence = a.Sequence
+            LEFT JOIN UsbVisitClosures closed ON closed.VisitId = a.VisitId
+            WHERE r.VolumePath = @volume AND r.Status = 'Active' AND c.VisitId IS NULL AND closed.VisitId IS NULL
+            ORDER BY a.Sequence
+            """;
+        command.Parameters.AddWithValue("@volume", volumePath);
+        using var reader = command.ExecuteReader();
+        var items = new List<PendingUsbCleanup>();
+        while (reader.Read())
+            items.Add(new(Guid.ParseExact(reader.GetString(0), "N"), reader.GetInt64(1),
+                Guid.ParseExact(reader.GetString(2), "N"), reader.GetInt64(3)));
+        return items;
+    }
+
+    internal string? CleanupIntent(Guid visitId, long sequence, string volumePath)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT i.SourceDigest FROM UsbCleanupIntents i
+            JOIN UsbVisits v ON v.VisitId = i.VisitId
+            JOIN UsbRegistrations r ON r.Id = v.MediaId
+            WHERE i.VisitId = @visit AND i.Sequence = @sequence
+              AND r.Status = 'Active' AND r.VolumePath = @volume AND i.VolumePath = @volume COLLATE NOCASE
+              AND NOT EXISTS (SELECT 1 FROM UsbVisitClosures c WHERE c.VisitId = v.VisitId)
+            """;
+        command.Parameters.AddWithValue("@visit", visitId.ToString("N"));
+        command.Parameters.AddWithValue("@sequence", sequence);
+        command.Parameters.AddWithValue("@volume", volumePath);
+        return command.ExecuteScalar() as string;
+    }
+
+    internal void PrepareCleanup(Guid visitId, long sequence, string volumePath,
+        string observedDigest, DateTimeOffset now)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        if (!MatchesDigest(ReadArchive(connection, transaction, visitId, sequence), observedDigest))
+            throw new InvalidDataException("The source result does not match its verified archive.");
+
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO UsbCleanupIntents (VisitId, Sequence, VolumePath, SourceDigest, PreparedAt)
+            SELECT a.VisitId, a.Sequence, r.VolumePath, a.SourceDigest, @now
+            FROM UsbEvidenceArchive a JOIN UsbVisits v ON v.VisitId = a.VisitId
+            JOIN UsbRegistrations r ON r.Id = v.MediaId
+            WHERE a.VisitId = @visit AND a.Sequence = @sequence AND r.Status = 'Active'
+              AND r.VolumePath = @volume
+              AND NOT EXISTS (SELECT 1 FROM UsbVisitClosures c WHERE c.VisitId = v.VisitId)
+              AND NOT EXISTS (SELECT 1 FROM UsbVisitCleanup c WHERE c.VisitId = a.VisitId AND c.Sequence = a.Sequence)
+            ON CONFLICT DO NOTHING
+            """;
+        command.Parameters.AddWithValue("@visit", visitId.ToString("N"));
+        command.Parameters.AddWithValue("@sequence", sequence);
+        command.Parameters.AddWithValue("@volume", volumePath);
+        command.Parameters.AddWithValue("@now", now.ToString("O"));
+        if (command.ExecuteNonQuery() == 0)
+        {
+            command.CommandText = """
+                SELECT i.SourceDigest FROM UsbCleanupIntents i
+                JOIN UsbVisits v ON v.VisitId = i.VisitId
+                JOIN UsbRegistrations r ON r.Id = v.MediaId
+                WHERE i.VisitId = @visit AND i.Sequence = @sequence AND i.VolumePath = @volume COLLATE NOCASE
+                  AND r.VolumePath = @volume AND r.Status = 'Active'
+                  AND NOT EXISTS (SELECT 1 FROM UsbVisitClosures c WHERE c.VisitId = v.VisitId)
+                  AND NOT EXISTS (SELECT 1 FROM UsbVisitCleanup c WHERE c.VisitId = i.VisitId AND c.Sequence = i.Sequence)
+                """;
+            if (!string.Equals(command.ExecuteScalar() as string, observedDigest, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("The selected USB has no eligible cleanup reservation.");
+        }
+
+        transaction.Commit();
+    }
+
+
+    // The return workflow supplies the digest of the exact USB result it retired.
+    internal void RecordRetiredResult(Guid visitId, long sequence, string volumePath, string observedDigest, DateTimeOffset now)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        byte[] archived = ReadArchive(connection, transaction, visitId, sequence);
+        if (!MatchesDigest(archived, observedDigest))
+            throw new InvalidDataException("The retired USB result does not match its verified archive.");
+
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO UsbVisitCleanup (VisitId, Sequence, SourceDigest, RetiredAt)
+            SELECT a.VisitId, a.Sequence, a.SourceDigest, @time FROM UsbEvidenceArchive a
+            JOIN UsbCleanupIntents i ON i.VisitId = a.VisitId AND i.Sequence = a.Sequence AND i.SourceDigest = a.SourceDigest
+            JOIN UsbVisits v ON v.VisitId = a.VisitId JOIN UsbRegistrations r ON r.Id = v.MediaId
+            WHERE a.VisitId = @visit AND a.Sequence = @sequence AND r.Status = 'Active'
+              AND r.VolumePath = @volume AND i.VolumePath = @volume COLLATE NOCASE
+              AND NOT EXISTS (SELECT 1 FROM UsbVisitClosures c WHERE c.VisitId = a.VisitId)
+            ON CONFLICT DO NOTHING
+            """;
+        command.Parameters.AddWithValue("@visit", visitId.ToString("N"));
+        command.Parameters.AddWithValue("@sequence", sequence);
+        command.Parameters.AddWithValue("@time", now.ToString("O"));
+        command.Parameters.AddWithValue("@volume", volumePath);
+        if (command.ExecuteNonQuery() == 0)
+        {
+            command.CommandText = """
+                SELECT c.SourceDigest FROM UsbVisitCleanup c JOIN UsbCleanupIntents i
+                ON i.VisitId = c.VisitId AND i.Sequence = c.Sequence
+                WHERE c.VisitId = @visit AND c.Sequence = @sequence AND i.VolumePath = @volume COLLATE NOCASE
+                """;
+            if (!string.Equals(command.ExecuteScalar() as string, observedDigest, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Cleanup could not be recorded for the visit.");
+        }
+
+        transaction.Commit();
+    }
+
+    internal UsbClosureCheckpoint? FindClosureCheckpoint(string volumePath)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT v.VisitId, v.LastSequence, v.LastReceiptDigest
+            FROM UsbVisits v JOIN UsbRegistrations r ON r.Id = v.MediaId
+            WHERE r.VolumePath = @volume AND r.Status = 'Active'
+              AND v.LastSequence > 0 AND v.LastReceiptDigest IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM UsbVisitClosures c WHERE c.VisitId = v.VisitId)
+              AND v.LastSequence = (SELECT COUNT(*) FROM UsbVisitCleanup c WHERE c.VisitId = v.VisitId)
+            """;
+        command.Parameters.AddWithValue("@volume", volumePath);
+        using var reader = command.ExecuteReader();
+        if (!reader.Read())
+            return null;
+
+        var checkpoint = new UsbClosureCheckpoint(Guid.ParseExact(reader.GetString(0), "N"),
+            reader.GetInt64(1), reader.GetString(2));
+        if (reader.Read())
+            throw new InvalidDataException("More than one reconciled visit matches this USB.");
+        return checkpoint;
+    }
+
+    internal void CloseReturnedVisit(Guid visitId, long reconciledSequence, string reconciledReceiptDigest, DateTimeOffset now)
+    {
+        if (reconciledSequence <= 0)
+            throw new InvalidDataException("A verified return checkpoint is required.");
+
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT v.LastSequence, v.LastReceiptDigest, c.VisitId
+            FROM UsbVisits v LEFT JOIN UsbVisitClosures c ON c.VisitId = v.VisitId
+            JOIN UsbRegistrations r ON r.Id = v.MediaId
+            WHERE v.VisitId = @visit AND r.Status = 'Active'
+            """;
+        command.Parameters.AddWithValue("@visit", visitId.ToString("N"));
+        using (var reader = command.ExecuteReader())
+        {
+            if (!reader.Read() || reader.GetInt64(0) != reconciledSequence || reader.IsDBNull(1) ||
+                !string.Equals(reader.GetString(1), reconciledReceiptDigest, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("The reconciled checkpoint does not match the visit.");
+
+            if (!reader.IsDBNull(2))
+                return;
+        }
+
+        command.CommandText = """
+            SELECT Sequence, SourceDigest FROM UsbVisitCleanup WHERE VisitId = @visit ORDER BY Sequence
+            """;
+        var recordedCleanup = new List<(long Sequence, string Digest)>();
+        using (var reader = command.ExecuteReader())
+        {
+            while (reader.Read())
+                recordedCleanup.Add((reader.GetInt64(0), reader.GetString(1)));
+        }
+
+        if (recordedCleanup.Count != reconciledSequence)
+            throw new InvalidDataException("Some archived results still require USB cleanup verification.");
+
+        for (int index = 0; index < recordedCleanup.Count; index++)
+        {
+            var cleanup = recordedCleanup[index];
+            if (cleanup.Sequence != index + 1L ||
+                !MatchesDigest(ReadArchive(connection, transaction, visitId, cleanup.Sequence), cleanup.Digest))
+                throw new InvalidDataException("A cleanup record does not match its verified archive.");
+        }
+
+        command.CommandText = "INSERT INTO UsbVisitClosures (VisitId, ClosedAt) VALUES (@visit, @time)";
+        command.Parameters.AddWithValue("@time", now.ToString("O"));
+        command.ExecuteNonQuery();
+        transaction.Commit();
+    }
+
+    private static byte[] ReadArchive(SqliteConnection connection, SqliteTransaction? transaction,
+        Guid visitId, long sequence)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT SourceDigest, EncryptedResult FROM UsbEvidenceArchive
+            WHERE VisitId = @visit AND Sequence = @sequence AND length(EncryptedResult) <= @maximum
+            """;
+        command.Parameters.AddWithValue("@visit", visitId.ToString("N"));
+        command.Parameters.AddWithValue("@sequence", sequence);
+        command.Parameters.AddWithValue("@maximum", MaximumArchiveBytes);
+        using var reader = command.ExecuteReader();
+        if (!reader.Read())
+            throw new InvalidDataException("The verified evidence archive is missing or exceeds the size limit.");
+
+        byte[] encrypted = reader.GetFieldValue<byte[]>(1);
+        if (!MatchesDigest(encrypted, reader.GetString(0)))
+            throw new InvalidDataException("Archived evidence failed its stored integrity check.");
+
+        return encrypted;
+    }
+
+    private static bool MatchesDigest(byte[] encrypted, string digest) =>
+        string.Equals(Convert.ToHexString(SHA256.HashData(encrypted)), digest, StringComparison.OrdinalIgnoreCase);
+
+    private SqliteConnection Open()
+    {
+        var connection = new SqliteConnection(_connectionString);
+        try
+        {
+            connection.Open();
+            using var durability = connection.CreateCommand();
+            durability.CommandText = "PRAGMA synchronous = FULL";
+            durability.ExecuteNonQuery();
+            return connection;
+        }
+        catch
+        {
+            connection.Dispose();
+            throw;
+        }
+    }
+}
