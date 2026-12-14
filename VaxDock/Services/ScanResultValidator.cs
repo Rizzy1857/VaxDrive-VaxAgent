@@ -213,7 +213,7 @@ internal static class ScanResultValidator
 
     private static void ValidateCollection<T>(ICollection<T>? collection, string name, int maximumCount)
     {
-        if (collection == null || collection.Count > maximumCount)
+        if (collection == null || collection.Count > maximumCount || collection.Any(item => item is null))
         {
             throw new InvalidDataException($"{name} exceeds {maximumCount} entries or is null.");
         }

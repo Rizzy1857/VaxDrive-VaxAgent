@@ -113,9 +113,9 @@ public class NvdSyncService
                             Id = id,
                             Severity = severity,
                             Component = query.Value,
-                            Status = "Active",
+                            Status = "NeedsApplicabilityReview",
                             RemediationId = $"REM-{id}",
-                            Match = new RuleMatch { Type = "installed_software", SoftwareName = query.Type == "keyword" ? query.Value : "Target Software", MinVersion = "0.0", MaxVersion = "9.9" }
+                            Match = new RuleMatch { Type = "unreviewed" }
                         });
 
                         pack.RemediationCards.Add(new RemediationCard

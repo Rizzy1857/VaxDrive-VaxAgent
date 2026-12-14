@@ -1,3 +1,4 @@
+using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -33,10 +34,33 @@ public sealed class DefinitionSignatureEnvelope
 
 public static class DefinitionTrustStore
 {
-    // Publisher public keys must be added through a reviewed application release.
-    // An empty store intentionally makes all locally generated/downloaded packs untrusted.
-    public static IReadOnlyDictionary<string, string> PublisherPublicKeys { get; } =
-        new Dictionary<string, string>(StringComparer.Ordinal);
+    internal static (IReadOnlyDictionary<string, string> Keys, long MinimumSequence) ReadMachinePolicy()
+    {
+        var keys = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (!OperatingSystem.IsWindows())
+            return (keys, 0);
+
+        using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+        using var policy = machine.OpenSubKey(@"SOFTWARE\Policies\VaxDrive\Definitions");
+        using var publishers = policy?.OpenSubKey("Publishers");
+        if (publishers is null)
+            return (keys, 0);
+
+        if (policy?.GetValue("MinimumSequence") is not long minimumSequence || minimumSequence < 1)
+            throw new DefinitionPackValidationException("Machine definition policy requires a positive QWORD MinimumSequence.");
+
+        foreach (string keyId in publishers.GetValueNames())
+        {
+            if (string.IsNullOrWhiteSpace(keyId) || keyId.Length > 128 ||
+                publishers.GetValue(keyId, null, RegistryValueOptions.DoNotExpandEnvironmentNames) is not string pem ||
+                pem.Length > 2048)
+                throw new DefinitionPackValidationException("Machine definition policy contains an invalid publisher entry.");
+
+            keys.Add(keyId, pem);
+        }
+
+        return (keys, minimumSequence);
+    }
 }
 
 public sealed class TrustedDefinitionPackLoader
@@ -45,28 +69,40 @@ public sealed class TrustedDefinitionPackLoader
     private const int MaximumRules = 20_000;
     private const int MaximumCards = 20_000;
     private const int MaximumIocs = 10_000;
-    private readonly IReadOnlyDictionary<string, string> _publisherKeys;
+    private readonly IReadOnlyDictionary<string, string>? _publisherKeys;
 
     public TrustedDefinitionPackLoader(IReadOnlyDictionary<string, string>? publisherKeys = null)
     {
-        _publisherKeys = publisherKeys ?? DefinitionTrustStore.PublisherPublicKeys;
+        _publisherKeys = publisherKeys;
     }
 
     public DefinitionPack Load(string packPath, long minimumSequence = 0, DateTimeOffset? now = null)
     {
         byte[] payload = ReadBounded(packPath, MaximumPackBytes);
         string signaturePath = packPath + ".sig.json";
-        byte[] signatureBytes = ReadBounded(signaturePath, 16 * 1024);
+        byte[] signatureBytes = ReadBounded(signaturePath, MaximumSignatureBytes);
+        return Verify(payload, signatureBytes, minimumSequence, now);
+    }
+
+    internal const int MaximumSignatureBytes = 16 * 1024;
+
+    internal DefinitionPack Verify(byte[] payload, byte[] signatureBytes, long minimumSequence = 0, DateTimeOffset? now = null)
+    {
+        if (payload.Length > MaximumPackBytes || signatureBytes.Length > MaximumSignatureBytes)
+            throw new DefinitionPackValidationException("Definition pack or signature exceeds its size limit.");
 
         try
         {
-            var options = new JsonSerializerOptions { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
+            var policy = _publisherKeys is null
+                ? DefinitionTrustStore.ReadMachinePolicy()
+                : (_publisherKeys, 0L);
+            var options = new JsonSerializerOptions { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, AllowDuplicateProperties = false };
             var envelope = JsonSerializer.Deserialize<DefinitionSignatureEnvelope>(signatureBytes, options)
                 ?? throw new DefinitionPackValidationException("Definition signature metadata is empty.");
 
             if (envelope.SignatureVersion != 1 || envelope.Algorithm != "ECDSA_P256_SHA256_P1363")
                 throw new DefinitionPackValidationException("Unsupported definition signature format.");
-            if (!_publisherKeys.TryGetValue(envelope.KeyId, out string? publicKeyPem))
+            if (!policy.Item1.TryGetValue(envelope.KeyId, out string? publicKeyPem))
                 throw new DefinitionPackValidationException($"Definition publisher key '{envelope.KeyId}' is not trusted.");
 
             byte[] signature;
@@ -76,16 +112,16 @@ public sealed class TrustedDefinitionPackLoader
 
             using var verifier = ECDsa.Create();
             verifier.ImportFromPem(publicKeyPem);
-            if (!verifier.VerifyData(payload, signature, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation))
+            if (verifier.KeySize != 256 || !verifier.VerifyData(payload, signature, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation))
                 throw new DefinitionPackValidationException("Definition signature verification failed.");
 
-            var pack = JsonSerializer.Deserialize<DefinitionPack>(payload)
+            var pack = JsonSerializer.Deserialize<DefinitionPack>(payload, new JsonSerializerOptions { AllowDuplicateProperties = false })
                 ?? throw new DefinitionPackValidationException("Definition pack is empty.");
-            Validate(pack, envelope.KeyId, minimumSequence, now ?? DateTimeOffset.UtcNow);
+            Validate(pack, envelope.KeyId, Math.Max(minimumSequence, policy.Item2), now ?? DateTimeOffset.UtcNow);
             return pack;
         }
         catch (DefinitionPackValidationException) { throw; }
-        catch (Exception ex) when (ex is JsonException or CryptographicException or IOException)
+        catch (Exception ex) when (ex is JsonException or CryptographicException or IOException or UnauthorizedAccessException or ArgumentException or System.Security.SecurityException)
         {
             throw new DefinitionPackValidationException("Definition pack validation failed.", ex);
         }

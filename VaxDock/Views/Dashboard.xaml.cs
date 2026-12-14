@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.IO;
+using VaxDrive.Shared.Definitions;
 using VaxDrive.VaxDock.Services;
 using System.Windows;
 using System.Windows.Input;
@@ -15,6 +16,7 @@ public partial class Dashboard : Window
     public Dashboard()
     {
         InitializeComponent();
+        UsbRegistryButton.Visibility = App.UsbPilotEnabled ? Visibility.Visible : Visibility.Collapsed;
         Loaded += Dashboard_Loaded;
         App.Detector.OnIngestCompleted += OnIngestCompleted;
         App.Detector.UsbStatusChanged += OnUsbStatusChanged;
@@ -130,6 +132,12 @@ public partial class Dashboard : Window
 
     private async void ActionCards_PrepareClicked(object sender, EventArgs e)
     {
+        if (App.UsbPilotEnabled)
+        {
+            await CheckPilotUsbAsync();
+            return;
+        }
+
         DockMedia? media;
         try
         {
@@ -167,9 +175,14 @@ public partial class Dashboard : Window
             return;
         }
 
+        byte[] packBytes;
+        byte[] signatureBytes;
         try
         {
-            _ = new Services.DefinitionLoader().LoadAndValidate(latestPack.FullName);
+            packBytes = TrustedDefinitionPackLoader.ReadBounded(latestPack.FullName, TrustedDefinitionPackLoader.MaximumPackBytes);
+            signatureBytes = TrustedDefinitionPackLoader.ReadBounded(latestPack.FullName + ".sig.json",
+                TrustedDefinitionPackLoader.MaximumSignatureBytes);
+            _ = new TrustedDefinitionPackLoader().Verify(packBytes, signatureBytes);
         }
         catch (Exception ex)
         {
@@ -178,10 +191,10 @@ public partial class Dashboard : Window
         }
 
         ActionCards.IsEnabled = false;
-        UsbStatusText.Text = "USB preparation pending malware scan.";
+        UsbStatusText.Text = $"USB preparation pending scan by {App.UsbGate.ScannerNames}.";
         try
         {
-            string? failure = await App.UsbGate.RunAsync(media, (root, _) =>
+            string? failure = await App.UsbGate.RunAsync(media, (root, token) =>
             {
                 string targetDir = Path.Combine(root, "definitions");
                 if (Directory.CreateDirectory(targetDir).Attributes.HasFlag(FileAttributes.ReparsePoint))
@@ -195,18 +208,100 @@ public partial class Dashboard : Window
                         throw new IOException("A USB definition destination is a link.");
                 }
 
-                File.Copy(latestPack.FullName, targetFile, overwrite: true);
-                File.Copy(latestPack.FullName + ".sig.json", signatureFile, overwrite: true);
+                token.ThrowIfCancellationRequested();
+                _ = new TrustedDefinitionPackLoader().Verify(packBytes, signatureBytes);
+                string staging = Path.Combine(targetDir, Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(staging);
+                string stagedPack = Path.Combine(staging, "definitions.json");
+                string stagedSignature = stagedPack + ".sig.json";
+                try
+                {
+                    File.WriteAllBytes(stagedPack, packBytes);
+                    File.WriteAllBytes(stagedSignature, signatureBytes);
+                    _ = new TrustedDefinitionPackLoader().Load(stagedPack);
+                    File.Move(stagedPack, targetFile, overwrite: true);
+                    File.Move(stagedSignature, signatureFile, overwrite: true);
+                }
+                finally
+                {
+                    File.Delete(stagedPack);
+                    File.Delete(stagedSignature);
+                    Directory.Delete(staging);
+                }
                 return System.Threading.Tasks.Task.CompletedTask;
             }, System.Threading.CancellationToken.None);
 
             UsbStatusText.Text = failure is null
-                ? $"USB scan completed with no detections. Copied {latestPack.Name}."
+                ? $"{App.UsbGate.ScannerNames} reported no detections. Copied {latestPack.Name}."
                 : $"USB preparation blocked. {failure}";
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DefinitionPackValidationException)
         {
             UsbStatusText.Text = $"USB preparation failed. {ex.Message}";
+        }
+        finally
+        {
+            ActionCards.IsEnabled = true;
+        }
+    }
+
+    private void UsbRegistry_Click(object sender, RoutedEventArgs e)
+    {
+        if (App.UsbRegistrations is not { } registry)
+            return;
+
+        try
+        {
+            new UsbRegistryWindow(registry) { Owner = this }.ShowDialog();
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException ex)
+        {
+            UsbStatusText.Text = $"USB registry unavailable. {ex.Message}";
+        }
+    }
+
+    private async Task CheckPilotUsbAsync()
+    {
+        ActionCards.IsEnabled = false;
+        try
+        {
+            DockMedia[] candidates = DockMedia.FindAll().Take(2).ToArray();
+            if (candidates.Length != 1)
+            {
+                UsbStatusText.Text = candidates.Length == 0
+                    ? "Connect one VAXDRIVE USB for the pilot check."
+                    : "Disconnect the other VAXDRIVE USB before running pilot checks.";
+                return;
+            }
+
+            DockMedia media = candidates[0];
+            var registry = App.UsbRegistrations;
+            string? registrationStatus = registry?.StatusFor(media.VolumePath);
+            if (registrationStatus != "Active")
+            {
+                UsbStatusText.Text = registrationStatus is null
+                    ? "USB is unregistered. Open USB registrations to enroll it."
+                    : $"USB check blocked. Registration is {registrationStatus.ToLowerInvariant()}.";
+                return;
+            }
+            var confirmation = MessageBox.Show($"Run the pilot malware check on {media.Root}?",
+                "Update USB", MessageBoxButton.OKCancel, MessageBoxImage.Question);
+            if (confirmation != MessageBoxResult.OK)
+                return;
+
+            UsbStatusText.Text = $"USB pilot check pending scan by {App.UsbGate.ScannerNames}.";
+            string? failure = await App.UsbGate.RunAsync(media, (_, _) => Task.CompletedTask,
+                CancellationToken.None);
+            if (failure is null && registry?.StatusFor(media.VolumePath) != "Active")
+                failure = "USB registration changed during the scan.";
+
+            UsbStatusText.Text = failure is null
+                ? $"{App.UsbGate.ScannerNames} reported no detections. Signed USB issuance is unavailable."
+                : $"USB pilot check blocked. {failure}";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            UsbStatusText.Text = $"USB pilot check failed. {ex.Message}";
         }
         finally
         {

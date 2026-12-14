@@ -15,6 +15,7 @@
   <ItemGroup>
     <!-- Shared models via file linking to support dual targeting without a separate netstandard library -->
     <Compile Include="..\Models\**\*.cs" Link="Models\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="..\Shared\Usb\**\*.cs" Link="Shared\Usb\%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="..\Shared\Definitions\**\*.cs" Link="Shared\Definitions\%(RecursiveDir)%(Filename)%(Extension)" />
     <!-- Deferred/experimental surfaces are intentionally excluded from the portable collector. -->
     <Compile Remove="Alerting\**\*.cs" />

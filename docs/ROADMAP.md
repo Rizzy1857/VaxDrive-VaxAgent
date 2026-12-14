@@ -1,12 +1,12 @@
 # Implementation handoff and remediation roadmap
 
-2026-09-29. This replaces the old phase-complete roadmap. All work below is **open**. The documentation audit is complete; production hardening is not. Use [audit IDs](SECURITY_AUDIT.md) to trace changes and [product scope](PRODUCT_DIRECTION.md) to resolve scope questions.
+Updated 2026-12-14. Start with the [GPT-6.2 Sol (specialized) handoff](#gpt-62-sol-specialized-handoff). The registered USB pilot is in development. Field qualification is open. Use [audit IDs](SECURITY_AUDIT.md) to trace changes and [product scope](PRODUCT_DIRECTION.md) to resolve scope questions.
 
 ## Current implementation status
 
 Work packages 0, 1, the first part of 2 and a source-level slice of 3 are in progress. The SDK policy, Windows target names, CI commands and engineering bundle layout are aligned. Packaging now fails on missing executables, does not manufacture native placeholders or ingest `.env`, and labels manifests unsigned. The collector CLI has only help, version and local scan commands; it forwards the root and scan exit code without constructing daemon/hardware bootstrap. Active network, daemon/update, memory-scan, alert/report, hardware-vendor stub and agent-side Dock/NVD surfaces are excluded from the collector build. Service installation is retired and fails closed. USB preparation is non-destructive: it verifies an engineering manifest, requires Windows to report removable media, and copies into a new versioned directory.
 
-The VAX1 import path now bounds traversal, file and plaintext size, time, schema collections and required fields; it records source hash and low-trust provenance and rejects a reused scan ID with changed content. A shared definition reader now requires bounded exact bytes, a detached ECDSA publisher signature, key ID, validity window and sequence. The built-in publisher trust store is deliberately empty until a real key ceremony and reviewed release add a public key. NVD downloads are saved only as untrusted candidates; fabricated fallback rules and the local HMAC publication claim are removed.
+The VAX1 import path now bounds traversal, file and plaintext size, time, schema collections and required fields; it records source hash and low-trust provenance and rejects a reused scan ID with changed content. A shared definition reader now requires bounded exact bytes, a detached ECDSA publisher signature, key ID, validity window and sequence. Both applications read publisher keys and a minimum sequence from Windows machine policy. Deployment and persistence of the highest accepted sequence still need verification. See [managed security policy](SETUP.md#managed-security-policy). NVD downloads are saved only as untrusted candidates; fabricated fallback rules and the local HMAC publication claim are removed.
 
 Evidence schema 2 retains installed software, services, scheduled tasks and explicit module outcomes. Checks execute against isolated snapshots under one monotonic overall deadline, so failed or timed-out work cannot mutate the returned evidence. `netstat.exe` and `schtasks.exe` are resolved from the Windows system directory, have bounded output and are killed on cancellation. Result publication uses a same-directory temporary file, flush and atomic rename; identity collisions fail instead of overwriting evidence. Runtime proof on supported Windows versions, non-cancellable WMI process isolation and media-removal tests remain open.
 
@@ -56,11 +56,84 @@ Do not optimize by hiding failures, skipping signature verification, discarding 
 
 Write schema/envelope fixtures before replacing readers. Back up the database with a tested restore path; migrate transactionally and preserve original raw evidence with its trust classification. Older VAX1 imports must never be relabeled as enrolled/trusted solely because they decrypt. New matching logic creates versioned assessments instead of overwriting historic conclusions. Release format changes only after cross-version and rollback/recovery tests.
 
-## First assignment to the next model
+## GPT-6.2 Sol (specialized) handoff
 
-Start with work package 0 and a separate package 1 change. Establish what actually builds and runs on Windows, correct CI/package targets, remove fake release-success conditions, and constrain the baseline to local collection. Include adversarial exit/path/egress checks. Document unresolved key ownership as a blocker; do not invent a hardware integration or merely hide the warning. Proceed to package 2 only with an explicit, reviewable trust and migration design.
+**Next development task — enrollment and revocation with local fixtures.** Work from the current .NET 10 checkout. No physical USB is available. Use temporary directories, isolated SQLite databases, synthetic records and ephemeral keys. Keep test adapters in the test projects. Production code must reject arbitrary folders as removable media.
 
-## Verify the VaxDrive USB throughout a plant visit
+1. Inspect staged, unstaged and untracked work, including `Shared/Usb/SignedUsbRecords.cs`. Preserve existing changes and the local ignored environment file. Read the [trust decisions](ADR-001-TRUST-AND-MIGRATION.md) and [setup guide](SETUP.md). Record baseline build and test results for both applications. Report blocked restores and the actual test count.
+2. Trace `VaxDock/Services/DriveDetector.cs`, `UsbMalwareGate.cs`, `Views/Dashboard.xaml.cs` and `Data/DatabaseBootstrap.cs`. Keep the pilot opt-in during development. Add explicit operator enrollment and a registry view with media ID, asset label, enrollment time, status, last visit and revocation reason. Require separate confirmation for enrollment. A failed lookup must never enroll a drive.
+3. Add an additive migration and transactional history for active, lost and revoked registrations. Associate each issue with a distinct visit ID, operator, destination and one assigned workstation. Store the signing key ID, exact manifest, digest, issue sequence and expiry. Use unique constraints and idempotent retries. Preserve historical VAX1 provenance and validate backup and restore with fixtures.
+4. Route **Update USB** through the registry check. Reject unknown, ambiguous, revoked, expired or changed media. Bind the decision to the selected volume throughout the operation. Treat a copied registration certificate as a clone risk. Record the limits of the selected identity proof and keep field clearance blocked until the required proof, signing and scanner policies exist.
+5. Add regression tests for restart persistence, duplicate registration, lost and revoked media, concurrent updates, swapped volume, missing trust information, failed migration and fallback into legacy auto-import. Check that denied operations make zero media writes. Report the files changed, tests executed, failures and remaining hardware checks.
+
+**Continue in reviewable increments.** After registration, implement protected storage and VAX2 recovery fixtures, then signed issue and return verification, the workstation shortcut, and finally archive cleanup and ejection. Exercise each increment through its normal entry point. Keep physical ejection, actual removal, endpoint policy enforcement and OT performance claims pending a hardware drill. The portable collector option is a separate deployment track.
+
+## Registered USB and workstation shortcut pilot
+
+**Proposed, 2026-12-14.** Start with a data-only USB and a locally installed collector on approved Windows OT workstations. The portable collector design below remains a separate deployment option. Each phase requires its own review and acceptance evidence. All phases are open.
+
+**Implementation status.** The shared verifier accepts signed issue manifests and workstation receipts, checks enrollment and sequence inputs, and verifies the hashes of staged files. The initial format covers one encrypted definition package and one result per receipt. Launch VaxDock with VAXDOCK_USB_PILOT=1 to test the pilot entry point. It suppresses automatic import and offers a read-only malware check for a single confirmed VAXDRIVE volume. The Dock registry persists explicit enrollment, lost and revoked states, and transition history in additive SQLite tables. Pilot checks require an active record for the Windows volume GUID. This identifier supports local pilot tracking and can change or be cloned. Trusted checkpoints, field identity proof, signing and key enrollment, issuing and archiving, and the workstation shortcut are still open.
+
+### Operator workflow and trust boundaries
+
+- **VaxDock → Update USB.** Confirm the registered volume, run mandatory malware checks, reconcile returned evidence, verify the local archive, then retire only the matching USB copies. Write and verify the approved encrypted definitions. Record signed clearance with a visit ID, expiry and assigned workstation. Request Windows ejection. Show **Safe to remove** only on confirmed success.
+- **VaxAgent → Start Scan.** The desktop shortcut opens the signed local app. Verify the signed issue and the staged database, run the site-approved malware inspection and require a deliberate start. Save encrypted evidence and a signed receipt. Verify the written result before requesting ejection. Keep AutoRun and AutoPlay disabled throughout.
+- **Failure.** Block the operation and identify the failed check. Distinguish a detection from an unavailable scanner or incomplete scan. Record the event, preserve evidence and require Dock review after tampering. A busy drive needs an eject retry. Never present an eject result as a malware verdict.
+- **Offline sites.** Distribute signed revocation lists, release floors and scanner updates through approved channels. Define maximum ages and reject stale or missing required policy. Show each scanner's version, signature age, completion status and result. Protect the visit log against alteration and retain failed attempts. A disconnected host can only enforce revocations it has received.
+- **Hardware.** Clearance authorizes VaxDrive operations. Require plant-managed execution controls on endpoints and separately qualify hardware-backed identity, physical locking and write protection. Keep a single assigned workstation per issue until independent replay checkpoints and cross-device contamination controls pass qualification.
+
+### Proposed data-only layout
+
+```text
+identity/registration.cert
+definitions/definitions.enc
+verification/manifest.json
+verification/manifest.sig
+results/<scan-id>.vax
+results/<scan-id>.receipt.json
+results/<scan-id>.receipt.sig
+```
+
+Use the existing 32-hex-digit scan ID format. The Dock signs the exact manifest bytes and keeps an independent copy. Bind the registration identity, approved immutable file paths, lengths and SHA-256 hashes to the issue. Verify the exact permitted layout, including explicit rules for system metadata. Each workstation signs a new receipt over the encrypted result digest and issue digest. Preserve the original manifest. Reject unexpected files, path redirection, missing evidence and replayed receipts. Keep private keys off the USB. Hash verification and malware inspection each require their own recorded outcome.
+
+### 1. Preserve the existing workflow (packages 0–1)
+
+- Capture baseline results for the current CLI, engineering USB copy, Defender-only and Defender plus ClamAV configurations, NVD preview, signed definition checks, VAX1 import, triage and exports. Record existing failures before making changes.
+- Introduce the pilot behind a default-off site setting. Route pilot media to **Update USB** before automatic import, token provisioning or any writes. In pilot mode, insertion only reports presence. Unknown, damaged or ambiguous media stay blocked. Keep legacy imports available through an explicit separate workflow.
+- **Acceptance.** Run the baseline with the pilot disabled. With it enabled, confirm insertion alone causes no writes or imports. Exercise two attached drives and a drive swap. A failed pilot check must never fall through to legacy preparation.
+
+### 2. Define enrollment and signed records (package 2)
+
+- Store media registration, visit history and receipts in additive Dock tables. Preserve historical scans with unknown visit details. Back up and test restore before migration. Agree on the media identity proof with the hardware owner. Treat labels and serial numbers as inventory hints. Document cloning risk if hardware-backed identity is unavailable.
+- Define a versioned issue manifest binding media ID, visit ID, issue sequence, validity window, approved database version, and each immutable file's relative path, length and SHA-256 hash. Sign the exact manifest bytes with a Dock issuance key. Store the original and digest in Dock. Provision public keys independently through plant IT. Keep issuance, definition publishing, database decryption and workstation signing keys separate.
+- Define a separate signed receipt for each completed scan. Bind the workstation, visit, issue digest, scan ID, result paths, sizes and hashes, sequence and previous receipt digest. Keep the original issue manifest fixed. Specify trusted checkpoints for replay detection. An isolated workstation without a trusted latest checkpoint cannot detect every rollback to an earlier valid chain. Limit the first pilot to one workstation per issue until that risk is resolved.
+- **Acceptance.** Use offline fixtures for valid, expired, revoked, replayed and unknown keys, replaced hash lists, altered results, removed receipts and interrupted writes. Document key provisioning, rotation, revocation and recovery before field use.
+
+### 3. Implement Update USB (package 2)
+
+1. Require explicit drive selection and registration verification. Bind the operation to the selected volume and cancel on removal or replacement. Run all required malware scanners before reading results or writing media. Show each engine's outcome and distinguish detections from unavailable or incomplete scans.
+2. For returning media, complete phase 5 before reissue. For first issue require an approved empty layout. Stage a reviewed, publisher-signed, encrypted definition package and verify it after copying. Keep debug NVD candidates ineligible. Resolve offline decryption and publisher enrollment before enabling issue.
+3. Check the exact allowed layout, including a documented policy for OS-created files. Reject unexpected content and links. Sign the verified inventory, read it back, and commit the visit. Record preparation, clearance and ejection separately. Show **Safe to remove** only after Windows confirms ejection. Offer an eject retry if the volume is busy.
+4. On failure, show the reason, preserve recoverable data and withhold field clearance. Clearance governs VaxDrive actions. Physical locking requires qualified hardware or endpoint enforcement.
+
+### 4. Verify at the workstation and record results (packages 2–3)
+
+- Plant IT installs the signed checker, collector and **Run VaxDrive Scan** shortcut. Keep AutoRun and AutoPlay disabled on Dock and OT hosts. Block execution from removable media through the site's endpoint policy. No USB-supplied launcher is needed for this pilot.
+- On a deliberate click, verify enrollment, issue signature, freshness, layout and any permitted receipts. Run the site-approved malware scan. Copy the database into protected local staging, verify the staged bytes against the manifest and validate the publisher signature before use. Recheck the selected volume before writing. Any failed or incomplete check blocks launch.
+- Write encrypted results outside the immutable area. Flush, read back and hash the results, then publish the signed receipt last. Treat orphaned files as incomplete. Preserve cancellation and exit codes. Define protected staging cleanup after power loss.
+- **Acceptance.** Test added, changed and missing files, a replaced manifest, a harmless antivirus test fixture, scanner timeout, stale signatures, volume removal, interrupted receipt creation and disk exhaustion. Confirm no automatic launch and no collector start after a failed check.
+
+### 5. Archive, verify and retire returned results (packages 2–3)
+
+- After the Dock malware gate passes, compare the returned manifest to the original issue record and verify the receipt and result hashes. Keep integrity failures flagged for review. Use the bounded importer and preserve evidence provenance.
+- Commit the evidence and verify the archived bytes against each source digest by reading them back. Record cleanup eligibility per file. Only then remove matching, successfully archived copies from the same registered media. Preserve unverified, changed or rejected files. Journal cleanup so a retry resumes without duplicate import or loss of the original receipt.
+- **Acceptance.** Interrupt each step, retry with a full disk, and test conflicting scan IDs, partial cleanup and failed archive verification. Confirm that pending evidence prevents reissue and that historical triage and exports still work.
+
+### 6. Roll out and recover (package 6)
+
+Run phases 3–5 together on disposable media in an isolated Windows lab before a single approved plant trial. Retain scanner versions, signature dates, issue and receipt digests, ejection outcomes and timing. Require plant IT approval of the supported Windows builds, scanner load and endpoint policies. If the pilot fails, suspend new issues, retain registration and visit records, reconcile outstanding media through the verified return path, and restore the previous application workflow for legacy media. Test rollback with an outstanding visit before rollout.
+
+## Portable collector option for sites that require USB distribution
 
 Proposed work for VaxDrive-issued collector media. Follow the existing work package order. Establish the Windows baseline in packages 0 and 1, agree on signing and import contracts in package 2, then qualify the full visit in package 6. Carry the existing collector CLI, non-destructive USB preparation, VAX1 reader, Dock triage and exports through the same regression tests. Keep unsigned engineering builds available for development.
 

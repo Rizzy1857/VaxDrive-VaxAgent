@@ -29,7 +29,8 @@ public sealed class ScanRepository
                     VALUES (@id, @lastSeen, @osVersion)
                     ON CONFLICT(Id) DO UPDATE SET 
                         LastSeen = excluded.LastSeen,
-                        OsVersion = excluded.OsVersion;";
+                        OsVersion = excluded.OsVersion
+                    WHERE julianday(excluded.LastSeen) > julianday(Devices.LastSeen);";
                 cmdDev.Parameters.AddWithValue("@id", scan.DeviceFingerprint);
                 cmdDev.Parameters.AddWithValue("@lastSeen", scan.Timestamp.ToString("O"));
                 cmdDev.Parameters.AddWithValue("@osVersion", scan.Os ?? (object)DBNull.Value);

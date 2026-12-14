@@ -25,7 +25,10 @@ public sealed class FindingRepository
         SqliteConnection conn = DatabaseBootstrap.GetConnection();
         using SqliteCommand cmd = conn.CreateCommand();
         cmd.CommandText = @"
-            SELECT Id, CveId, Severity, Component, Status, RemediationId, ResolvedAt, Suppressed, SuppressReason, IgnoredUntil
+            SELECT Id, CveId, Severity, Component, Status, RemediationId, ResolvedAt,
+                   CASE WHEN IgnoredUntil IS NOT NULL AND COALESCE(julianday(IgnoredUntil), 0) <= julianday('now')
+                        THEN 0 ELSE Suppressed END,
+                   SuppressReason, IgnoredUntil
             FROM Findings
             WHERE DeviceId = @deviceId";
         cmd.Parameters.AddWithValue("@deviceId", deviceId);

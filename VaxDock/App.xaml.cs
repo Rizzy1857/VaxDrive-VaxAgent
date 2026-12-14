@@ -13,6 +13,8 @@ public partial class App : Application
     public static FindingRepository FindingRepo { get; private set; } = null!;
     public static QuarantineService Quarantine { get; private set; } = null!;
     public static IngestPipeline Pipeline { get; private set; } = null!;
+    internal static bool UsbPilotEnabled { get; } = Environment.GetEnvironmentVariable("VAXDOCK_USB_PILOT") == "1";
+    internal static UsbRegistry? UsbRegistrations { get; private set; }
     internal static UsbMalwareGate UsbGate { get; } = new();
     public static DriveDetector Detector { get; private set; } = null!;
 
@@ -22,6 +24,8 @@ public partial class App : Application
 
         string dbPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "VaxDrive.db");
         DatabaseBootstrap.Initialize(dbPath);
+        if (UsbPilotEnabled)
+            UsbRegistrations = new UsbRegistry(dbPath);
 
         Quarantine = new QuarantineService();
         ScanRepo = new ScanRepository();
@@ -29,7 +33,7 @@ public partial class App : Application
         FindingRepo = new FindingRepository();
         
         Pipeline = new IngestPipeline(ScanRepo, Quarantine);
-        Detector = new DriveDetector(Pipeline, UsbGate);
+        Detector = new DriveDetector(Pipeline, UsbGate, UsbPilotEnabled);
 
         Detector.Start();
     }

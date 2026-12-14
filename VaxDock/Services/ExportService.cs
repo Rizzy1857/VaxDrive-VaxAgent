@@ -25,25 +25,29 @@ public sealed class ExportService
 
         while (reader.Read())
         {
-            string scanId = reader.GetString(0);
-            string deviceId = reader.GetString(1);
-            string cveId = reader.GetString(2);
-            string severity = reader.GetString(3);
-            string component = EscapeCsv(reader.GetString(4));
-            string status = reader.GetString(5);
-            string resolvedAt = reader.IsDBNull(6) ? "" : reader.GetString(6);
-
-            writer.WriteLine($"{scanId},{deviceId},{cveId},{severity},{component},{status},{resolvedAt}");
+            WriteCsvRow(reader, writer);
         }
     }
 
-    private string EscapeCsv(string field)
+    private static void WriteCsvRow(SqliteDataReader reader, TextWriter writer)
     {
-        if (field.Contains(",") || field.Contains("\"") || field.Contains("\n"))
+        for (int column = 0; column < reader.FieldCount; column++)
         {
-            return $"\"{field.Replace("\"", "\"\"")}\"";
+            if (column > 0)
+                writer.Write(',');
+
+            string field = reader.IsDBNull(column) ? string.Empty : reader.GetString(column);
+            var trimmed = field.AsSpan().TrimStart();
+            if ((trimmed.Length > 0 && "=+-@\uFF1D\uFF0B\uFF0D\uFF20".Contains(trimmed[0])) ||
+                field.StartsWith('\t') || field.StartsWith('\r') || field.StartsWith('\n'))
+                field = "'" + field;
+
+            writer.Write('"');
+            writer.Write(field.Replace("\"", "\"\""));
+            writer.Write('"');
         }
-        return field;
+
+        writer.WriteLine();
     }
 
     public void ExportDeviceCsv(string deviceId, string filePath)
@@ -64,15 +68,7 @@ public sealed class ExportService
 
         while (reader.Read())
         {
-            string scanId = reader.GetString(0);
-            string devId = reader.GetString(1);
-            string cveId = reader.GetString(2);
-            string severity = reader.GetString(3);
-            string component = EscapeCsv(reader.GetString(4));
-            string status = reader.GetString(5);
-            string resolvedAt = reader.IsDBNull(6) ? "" : reader.GetString(6);
-
-            writer.WriteLine($"{scanId},{devId},{cveId},{severity},{component},{status},{resolvedAt}");
+            WriteCsvRow(reader, writer);
         }
     }
 

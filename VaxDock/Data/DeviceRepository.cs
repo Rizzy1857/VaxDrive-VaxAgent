@@ -24,10 +24,10 @@ public sealed class DeviceRepository
         // Senior Engineer Trap Avoided: Compute severity counts directly in SQL (GROUP BY), not in C# LINQ
         cmd.CommandText = @"
             SELECT d.Id, d.LastSeen,
-                   COUNT(CASE WHEN f.Severity = 'CRITICAL' AND f.ResolvedAt IS NULL AND f.Suppressed = 0 THEN 1 END) AS CriticalCount,
-                   COUNT(CASE WHEN f.Severity = 'HIGH' AND f.ResolvedAt IS NULL AND f.Suppressed = 0 THEN 1 END) AS HighCount,
-                   COUNT(CASE WHEN f.Severity = 'MEDIUM' AND f.ResolvedAt IS NULL AND f.Suppressed = 0 THEN 1 END) AS MediumCount,
-                   COUNT(CASE WHEN f.Severity = 'LOW' AND f.ResolvedAt IS NULL AND f.Suppressed = 0 THEN 1 END) AS LowCount,
+                   COUNT(CASE WHEN f.Severity = 'CRITICAL' AND f.ResolvedAt IS NULL AND (f.Suppressed = 0 OR (f.IgnoredUntil IS NOT NULL AND COALESCE(julianday(f.IgnoredUntil), 0) <= julianday('now'))) THEN 1 END) AS CriticalCount,
+                   COUNT(CASE WHEN f.Severity = 'HIGH' AND f.ResolvedAt IS NULL AND (f.Suppressed = 0 OR (f.IgnoredUntil IS NOT NULL AND COALESCE(julianday(f.IgnoredUntil), 0) <= julianday('now'))) THEN 1 END) AS HighCount,
+                   COUNT(CASE WHEN f.Severity = 'MEDIUM' AND f.ResolvedAt IS NULL AND (f.Suppressed = 0 OR (f.IgnoredUntil IS NOT NULL AND COALESCE(julianday(f.IgnoredUntil), 0) <= julianday('now'))) THEN 1 END) AS MediumCount,
+                   COUNT(CASE WHEN f.Severity = 'LOW' AND f.ResolvedAt IS NULL AND (f.Suppressed = 0 OR (f.IgnoredUntil IS NOT NULL AND COALESCE(julianday(f.IgnoredUntil), 0) <= julianday('now'))) THEN 1 END) AS LowCount,
                    d.AssetCriticality
             FROM Devices d
             LEFT JOIN Findings f ON f.DeviceId = d.Id

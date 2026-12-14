@@ -6,7 +6,21 @@ Reframed scope around retained evidence and remediation verification; documented
 
 # Changelog
 
-## Unreleased — source hardening in progress
+## Unreleased — USB pilot and security hardening
+
+- Added an opt-in **Update USB** pilot in VaxDock. Insertion reports drive presence. The operator confirms the selected volume before malware scanning.
+- Added a local USB registry with explicit enrollment, asset labels, lost and revoked states, and transactional SQLite history. Pilot scans require an active registration before and after the scan. The Windows volume GUID identifies the local pilot record.
+- Added ClamAV support alongside Defender. Managed scanner policy requires both engines and checks the ClamAV executable against an administrator-provisioned SHA-256 hash.
+- Added shared verification for signed USB issue manifests, workstation receipts, and file hashes. Signed issuance, field identity, and the workstation shortcut remain in development.
+- Fixed VaxAgent definition verification on .NET 10. Dock and Agent now read trusted publisher keys and a minimum accepted sequence from Windows machine policy. Dock preparation verifies the staged copy of the signed definition files.
+- Removed fabricated applicability ranges from new NVD candidates. Candidates require review before publication.
+- Stopped token creation during Dock import. Legacy token reads now enforce a 32-byte size and reject linked token paths. Evidence validation rejects null collection entries.
+- Protected CSV exports against spreadsheet formulas, applied suppression expiry to active findings, and prevented older scans from overwriting newer device information.
+- Restricted engineering USB preparation to manifest-listed files and the manifest. Undeclared files and linked entries block copying.
+- Verified the VaxDock build and the USB registry migration, duplicate enrollment, restart persistence, revocation, and history using an isolated SQLite fixture. Physical USB and OT qualification remain pending.
+
+### Earlier unreleased hardening
+
 
 - Reduced the compiled collector to the local inventory profile and removed service, active network and experimental release surfaces.
 - Added bounded VAX1 import validation, low-trust provenance and changed-content duplicate detection.

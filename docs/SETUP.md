@@ -23,8 +23,27 @@ Do not run retired `InstallService.ps1`; it now exits with an error and makes no
 
 VaxDock runs a Microsoft Defender custom scan when it detects a Windows-reported removable volume labeled VAXDRIVE. Prepare Drive runs a fresh scan before writing a trusted definition pack. The scan runs without automatic remediation. Import and preparation remain blocked on detection, scanner failure, timeout or a detected volume change. Reinsert the drive to retry automatic import. Qualify Defender availability and permissions on the Dock workstation and verify the flow with disposable media before pilot use. This is a VaxDock application control. Plant endpoints and the standalone engineering copy script have their own workflows.
 
+### Optional ClamAV scan
+
+Install ClamAV on the Dock workstation and populate its official signature database with [FreshClam](https://docs.clamav.net/manual/Usage/SignatureManagement.html) or the site's approved offline update process. Keep the executable and signatures in administrator-controlled directories on a fixed drive. Set both paths in the terminal that launches VaxDock.
+
+```powershell
+$env:VAXDOCK_CLAMSCAN = 'C:\Program Files\ClamAV\clamscan.exe'
+$env:VAXDOCK_CLAMAV_DATABASE = 'C:\ProgramData\ClamAV\database'
+dotnet run --project .\VaxDock\VaxDock.csproj
+```
+
+Use the actual installation and database paths. With neither variable set, VaxDock uses Defender. Setting either variable makes ClamAV required after Defender, including when configuration is incomplete. ClamAV checks the USB recursively with official signatures and rejects a database older than seven days. A detection, scan error, or reported file scan limit blocks import and preparation. The scanner runs without automatic cleanup. Qualify this configuration with disposable media before enabling it for plant visits.
+
 For runtime tests, use synthetic data, an isolated lab network and explicit test identities. The operator launcher no longer selects MOCK. Version and help do not initialize the scanner or hardware bootstrap. Double-clicking the executable with no arguments prints usage rather than scanning.
 
 `scripts/build_release.ps1` creates separate unsigned engineering bundles under `artifacts/release`. It fails if expected executables are missing and does not copy `.env` or create placeholder native libraries. These bundles are not field releases; publisher signing and verification remain work package 2.
 
 No Arduino/HID flashing or hardware-vendor SDK installation is required for the proposed baseline. Native packet capture is only relevant to existing network paths and must be excluded or separately qualified. See [hardware qualification](HARDWARE_REQUIREMENTS.md) for the supported-platform evidence required before a pilot.
+
+## Managed security policy
+
+Provision policy in the 64-bit Windows registry through the site's administration tools.
+
+- Under `HKLM\SOFTWARE\Policies\VaxDrive\Definitions`, set the positive QWORD `MinimumSequence` and add a `Publishers` subkey. Each value in `Publishers` is a REG_SZ mapping the signed envelope's key ID to its approved ECDSA P-256 public key in PEM format. Advance the floor to retire older packs. Deploy trust policy independently of removable media.
+- Creating `HKLM\SOFTWARE\Policies\VaxDrive\UsbScanning` requires both Defender and managed ClamAV. Set REG_SZ values `ClamScanPath`, `ClamDatabasePath` and `ClamScanSha256`. Use administrator-controlled fixed-disk directories for binaries, dependencies and official signatures. Restart VaxDock after provisioning the policy and update the hash pin when upgrading the executable. Invalid settings or a hash mismatch block the USB operation.

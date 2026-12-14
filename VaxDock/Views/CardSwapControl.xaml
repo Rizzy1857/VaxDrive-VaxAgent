@@ -37,8 +37,8 @@
         
         <Border x:Name="CardPrepare" Style="{StaticResource CardStyle}" MouseLeftButtonDown="Card_MouseLeftButtonDown" Tag="Prepare">
             <StackPanel Margin="25" VerticalAlignment="Center">
-                <TextBlock Text="Prepare Drive" Style="{StaticResource CardTitle}" Foreground="#FFDF4C"/>
-                <TextBlock Text="Format and load offline vulnerability definitions securely to the VAXDRIVE USB." Style="{StaticResource CardDesc}"/>
+                <TextBlock x:Name="PrepareTitle" Text="Prepare Drive" Style="{StaticResource CardTitle}" Foreground="#FFDF4C"/>
+                <TextBlock x:Name="PrepareDescription" Text="Load trusted offline vulnerability definitions onto the VAXDRIVE USB." Style="{StaticResource CardDesc}"/>
             </StackPanel>
         </Border>
 

@@ -20,6 +20,12 @@ public partial class CardSwapControl : UserControl
     public CardSwapControl()
     {
         InitializeComponent();
+        if (App.UsbPilotEnabled)
+        {
+            PrepareTitle.Text = "Update USB";
+            PrepareDescription.Text = "Run the pilot malware check on a connected VAXDRIVE USB.";
+        }
+
         Loaded += OnLoaded;
     }
 
