@@ -11,16 +11,15 @@ internal static class UsbReturnImport
 {
     private const int MaximumReceiptBytes = 16 * 1024;
 
-    internal static int Import(UsbVisitStore store, DockMedia media, CancellationToken token,
+    internal static int Import(UsbVisitStore store, DockMedia media, Guid? confirmedVisit, CancellationToken token,
         UsbClosureCheckpoint? closure = null)
     {
+        token.ThrowIfCancellationRequested();
         var visit = store.FindReturnVisit(media.VolumePath);
+        if (visit?.Id != confirmedVisit || (closure is not null && closure.VisitId != confirmedVisit))
+            throw new InvalidDataException("The open visit changed during screening. Review the USB again.");
         if (visit is null)
-        {
-            if (closure is not null)
-                throw new InvalidDataException("The selected visit is no longer open.");
             return 0;
-        }
 
         byte[]? Read(string relativePath, int maximumBytes)
         {

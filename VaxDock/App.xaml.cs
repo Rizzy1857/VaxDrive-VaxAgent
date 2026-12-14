@@ -69,7 +69,7 @@ public partial class App : Application
         }
         if (UsbPilotEnabled)
         {
-            UsbRegistrations = new UsbRegistry(dbPath);
+            UsbRegistrations = new UsbRegistry(dbPath, Session);
             UsbVisits = new UsbVisitStore(dbPath, Session);
         }
 

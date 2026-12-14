@@ -5,6 +5,8 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using VaxDrive.Models;
 using VaxDrive.Shared.Definitions;
+using VaxDrive.Shared.Evidence;
+using System.Buffers.Binary;
 using Xunit;
 
 namespace VaxDrive.VaxDock.Tests.Services;
@@ -15,6 +17,62 @@ public sealed class DefinitionLoaderTests : IDisposable
     private readonly ECDsa _publisher = ECDsa.Create(ECCurve.NamedCurves.nistP256);
 
     public DefinitionLoaderTests() => Directory.CreateDirectory(_directory);
+
+    [Fact]
+    public void EncryptedRulesRequireInnerSignatureAndMatchingInventory()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var pack = ValidPack();
+        string path = WriteSignedPack(pack);
+        byte[] signature = File.ReadAllBytes(path + ".sig.json");
+        byte[] payload = File.ReadAllBytes(path);
+        byte[] bundle = new byte[4 + signature.Length + payload.Length];
+        BinaryPrimitives.WriteInt32BigEndian(bundle, signature.Length);
+        signature.CopyTo(bundle, 4);
+        payload.CopyTo(bundle, 4 + signature.Length);
+        using var recipient = new Vax2RecipientKey(Guid.NewGuid(), RSA.Create(3072));
+        byte[] Encrypt() => Vax2Envelope.Encrypt(bundle, recipient.RecipientId, recipient.Key, 1,
+            SHA256.HashData("VaxDrive.Definitions.v1"u8));
+        byte[] encrypted = Encrypt();
+        var inventory = new UsbDefinitionInventory(1, pack.PublisherKeyId, pack.PackVersion, pack.Sequence,
+            now, now.AddHours(1), new("definitions.enc", encrypted.Length, Convert.ToHexString(SHA256.HashData(encrypted))));
+        DefinitionPack Read(UsbDefinitionInventory expected) =>
+            EncryptedDefinitionPack.Decrypt(CreateLoader(), expected, encrypted, recipient, now);
+        Assert.Single(Read(inventory).SoftwareCveRules);
+        Assert.Throws<InvalidDataException>(() => Read(inventory with { PackVersion = "other" }));
+        encrypted[^1] ^= 1;
+        Assert.ThrowsAny<CryptographicException>(() => Read(inventory));
+        bundle[^1] ^= 1;
+        encrypted = Encrypt();
+        Assert.Throws<DefinitionPackValidationException>(() => Read(inventory));
+    }
+
+    [Fact]
+    public void SignedInventoryBindsEncryptedBytesVersionAndValidity()
+    {
+        byte[] encrypted = [1, 2, 3];
+        var now = DateTimeOffset.UtcNow;
+        var inventory = new UsbDefinitionInventory(1, "test-publisher", "fixture", 42, now,
+            now.AddHours(1), new("definitions.enc", encrypted.Length, Convert.ToHexString(SHA256.HashData(encrypted))));
+        byte[] payload = JsonSerializer.SerializeToUtf8Bytes(inventory);
+        byte[] signature = JsonSerializer.SerializeToUtf8Bytes(new DefinitionSignatureEnvelope
+        {
+            SignatureVersion = 1,
+            KeyId = "test-publisher",
+            Algorithm = "ECDSA_P256_SHA256_P1363",
+            Signature = Convert.ToBase64String(_publisher.SignData(payload, HashAlgorithmName.SHA256))
+        });
+        using var stream = new MemoryStream(encrypted);
+        UsbDefinitionInventory Check(DateTimeOffset time, long floor = 1) =>
+            UsbDefinitionInventory.Verify(CreateLoader(), payload, signature, stream, time, floor);
+        Assert.Equal(inventory, Check(now));
+        Assert.Throws<InvalidDataException>(() => Check(now, 43));
+        Assert.Throws<InvalidDataException>(() => Check(now.AddHours(1)));
+        encrypted[0] ^= 1;
+        Assert.Throws<InvalidDataException>(() => Check(now));
+        payload[0] ^= 1;
+        Assert.Throws<DefinitionPackValidationException>(() => Check(now));
+    }
 
     [Fact]
     public void Load_ValidSignedPack_ReturnsPack()

@@ -48,13 +48,67 @@ public partial class UsbRegistryWindow : Window
                 "Confirm USB enrollment", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK)
             return "Enrollment canceled.";
 
-        if (!media.IsPresent())
-            return "The selected USB changed before enrollment.";
+        if (!DockMedia.IsOnlyCandidate(media, DockMedia.FindAll()) || !media.IsPresent())
+            return "USB selection changed. Connect only the confirmed VAXDRIVE and retry enrollment.";
 
         return _registry.Enroll(media.VolumePath, label)
             ? "USB enrolled for local pilot checks."
             : "This volume already has a registration.";
     });
+
+    private async void Provision_Click(object sender, RoutedEventArgs e)
+    {
+        using var cancellation = new CancellationTokenSource();
+        void Cancel(object? source, EventArgs args) => cancellation.Cancel();
+        Closed += Cancel;
+        try
+        {
+            App.Session.ConfirmRegistrationAccess();
+            if (Registrations.SelectedItem is not UsbRegistration { Status: "Active" } selected ||
+                App.UsbVisits is not { } visits)
+                throw new InvalidDataException("Select an active registration with available visit records.");
+            var candidates = DockMedia.FindAll().Take(2).ToArray();
+            if (candidates.Length != 1 || candidates[0].VolumePath != selected.VolumePath)
+                throw new IOException("Connect only the selected registered VAXDRIVE.");
+            var media = candidates[0];
+            string? CheckSelection()
+            {
+                if (!DockMedia.IsOnlyCandidate(media, DockMedia.FindAll()) ||
+                    _registry.StatusFor(media.VolumePath) != "Active")
+                    return "USB selection or registration changed.";
+                return visits.FindReturnVisit(media.VolumePath) is null ? null : "Reconcile the open visit first.";
+            }
+
+            if (MessageBox.Show(this, $"Screen {media.Root} and write a signed registration certificate for {selected.Label}?",
+                    "Confirm certificate provisioning", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK)
+                return;
+            IsEnabled = false;
+            StatusText.Text = $"Screening with {App.UsbGate.ScannerNames}…";
+            string? failure = await App.UsbGate.RunAsync(media, (_, token) => Task.Run(() =>
+            {
+                App.Session.ConfirmRegistrationAccess();
+                if (!Guid.TryParseExact(selected.Id, "N", out var id))
+                    throw new InvalidDataException("Invalid registration ID.");
+                byte[] bytes = UsbRegistrationAuthority.Issue(id, media.VolumePath);
+                token.ThrowIfCancellationRequested();
+                if (CheckSelection() is { } blocked)
+                    throw new IOException(blocked);
+                new WindowsUsbIssueTarget(media).ProvisionRegistration(bytes);
+            }, token), cancellation.Token, CheckSelection);
+            StatusText.Text = failure ?? "Registration certificate written and verified. No visit issued.";
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is SqliteException or IOException or InvalidDataException or UnauthorizedAccessException
+            or System.Security.SecurityException or System.Security.Cryptography.CryptographicException or ArgumentException)
+        {
+            StatusText.Text = $"Provisioning incomplete. {ex.Message}";
+        }
+        finally
+        {
+            Closed -= Cancel;
+            IsEnabled = true;
+        }
+    }
 
     private void Retire_Click(object sender, RoutedEventArgs e) => UpdateRegistry(() =>
     {
@@ -81,7 +135,7 @@ public partial class UsbRegistryWindow : Window
             StatusText.Text = operation();
             Registrations.ItemsSource = _registry.List();
         }
-        catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException or ArgumentException)
+        catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException or ArgumentException or System.Security.SecurityException)
         {
             StatusText.Text = ex.Message;
         }

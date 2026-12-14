@@ -16,18 +16,25 @@
                 <TextBox x:Name="Reason" MaxLength="500"/>
             </DockPanel>
             <TextBlock x:Name="StatusText" TextWrapping="Wrap"/>
+            <Button Content="Provision selected USB certificate" Click="Provision_Click" HorizontalAlignment="Left" Padding="8,3" Margin="0,8,0,0"/>
         </StackPanel>
         <GroupBox DockPanel.Dock="Bottom" Header="Latest 50 visits for the selected USB" Height="190" Margin="0,12,0,0">
             <DataGrid x:Name="Visits" AutoGenerateColumns="False" IsReadOnly="True">
                 <DataGrid.Columns>
                     <DataGridTextColumn Header="Visit ID" Binding="{Binding VisitId}"/>
                     <DataGridTextColumn Header="Status" Binding="{Binding Status}"/>
+                    <DataGridTextColumn Header="Issue sequence" Binding="{Binding IssueSequence}"/>
+                    <DataGridTextColumn Header="Reserved by" Binding="{Binding ReservedBy, TargetNullValue=Unknown}"/>
+                    <DataGridTextColumn Header="Issued UTC" Binding="{Binding IssuedAtUtc, TargetNullValue=Unknown}"/>
+                    <DataGridTextColumn Header="Expires UTC" Binding="{Binding ExpiresAtUtc, TargetNullValue=Unknown}"/>
                     <DataGridTextColumn Header="Verified" Binding="{Binding Verified}"/>
                     <DataGridTextColumn Header="Removed from USB" Binding="{Binding Retired}"/>
                     <DataGridTextColumn Header="Latest result archived by" Binding="{Binding LatestArchivedBy}"/>
                     <DataGridTextColumn Header="Closed by" Binding="{Binding ClosedBy}"/>
                     <DataGridTextColumn Header="Closure time" Binding="{Binding ClosedAt}"/>
                     <DataGridTextColumn Header="Workstation ID" Binding="{Binding WorkstationId}"/>
+                    <DataGridTextColumn Header="Issuer key SHA-256" Binding="{Binding IssuerKeyDigest, TargetNullValue=Unknown}"/>
+                    <DataGridTextColumn Header="Issue SHA-256" Binding="{Binding IssueDigest, TargetNullValue=Unknown}"/>
                 </DataGrid.Columns>
             </DataGrid>
         </GroupBox>

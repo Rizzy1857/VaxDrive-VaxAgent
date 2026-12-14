@@ -93,6 +93,22 @@ public sealed class TrustedDefinitionPackLoader
 
         try
         {
+            var (keyId, floor) = VerifyPublisher(payload, signatureBytes);
+            var pack = JsonSerializer.Deserialize<DefinitionPack>(payload, new JsonSerializerOptions { AllowDuplicateProperties = false })
+                ?? throw new DefinitionPackValidationException("Definition pack is empty.");
+            Validate(pack, keyId, Math.Max(minimumSequence, floor), now ?? DateTimeOffset.UtcNow);
+            return pack;
+        }
+        catch (JsonException ex)
+        {
+            throw new DefinitionPackValidationException("Definition pack validation failed.", ex);
+        }
+    }
+
+    internal (string KeyId, long Floor) VerifyPublisher(byte[] payload, byte[] signatureBytes)
+    {
+        try
+        {
             var policy = _publisherKeys is null
                 ? DefinitionTrustStore.ReadMachinePolicy()
                 : (_publisherKeys, 0L);
@@ -115,10 +131,7 @@ public sealed class TrustedDefinitionPackLoader
             if (verifier.KeySize != 256 || !verifier.VerifyData(payload, signature, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation))
                 throw new DefinitionPackValidationException("Definition signature verification failed.");
 
-            var pack = JsonSerializer.Deserialize<DefinitionPack>(payload, new JsonSerializerOptions { AllowDuplicateProperties = false })
-                ?? throw new DefinitionPackValidationException("Definition pack is empty.");
-            Validate(pack, envelope.KeyId, Math.Max(minimumSequence, policy.Item2), now ?? DateTimeOffset.UtcNow);
-            return pack;
+            return (envelope.KeyId, policy.Item2);
         }
         catch (DefinitionPackValidationException) { throw; }
         catch (Exception ex) when (ex is JsonException or CryptographicException or IOException or UnauthorizedAccessException or ArgumentException or System.Security.SecurityException)

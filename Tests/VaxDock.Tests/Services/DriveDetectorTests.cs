@@ -1,10 +1,29 @@
 ﻿using VaxDrive.VaxDock.Services;
 using Xunit;
+using System.IO;
 
 namespace VaxDock.Tests.Services;
 
 public sealed class DriveDetectorTests
 {
+    [Fact]
+    public void WindowsDiscoveryIgnoresSimulatedMediaDirectory()
+    {
+        var fixtureRoot = Directory.CreateTempSubdirectory("vaxdrive-media-");
+        var simulatedMedia = fixtureRoot.CreateSubdirectory("VAXDRIVE");
+        try
+        {
+            Assert.DoesNotContain(DockMedia.FindAll(), media =>
+                string.Equals(Path.TrimEndingDirectorySeparator(media.Root), simulatedMedia.FullName,
+                    StringComparison.OrdinalIgnoreCase));
+        }
+        finally
+        {
+            simulatedMedia.Delete();
+            fixtureRoot.Delete();
+        }
+    }
+
     [Theory]
     [InlineData(false, 2)]
     [InlineData(true, 0)]

@@ -334,8 +334,8 @@ public partial class Dashboard : Window
             }
 
             DockMedia media = candidates[0];
-            var registry = App.UsbRegistrations;
-            string? registrationStatus = registry?.StatusFor(media.VolumePath);
+            var registry = App.UsbRegistrations ?? throw new InvalidDataException("USB registry unavailable.");
+            string? registrationStatus = registry.StatusFor(media.VolumePath);
             if (registrationStatus != "Active")
             {
                 UsbStatusText.Text = registrationStatus is null
@@ -343,53 +343,96 @@ public partial class Dashboard : Window
                     : $"USB check blocked. Registration is {registrationStatus.ToLowerInvariant()}.";
                 return;
             }
-            UsbVisitStore? visits = App.UsbVisits;
-            var pending = visits?.PendingCleanup(media.VolumePath) ?? Array.Empty<PendingUsbCleanup>();
-            UsbClosureCheckpoint? closure = pending.Count == 0 ? visits?.FindClosureCheckpoint(media.VolumePath) : null;
-            string prompt = closure is not null
+            var visits = App.UsbVisits ?? throw new InvalidDataException("USB visit records are unavailable.");
+            Guid? confirmedVisit = visits.FindReturnVisit(media.VolumePath)?.Id;
+            var pending = visits.PendingCleanup(media.VolumePath);
+            UsbClosureCheckpoint? closure = pending.Count == 0 ? visits.FindClosureCheckpoint(media.VolumePath) : null;
+            if (pending.Any(item => item.VisitId != confirmedVisit) ||
+                (closure is not null && closure.VisitId != confirmedVisit))
+                throw new InvalidDataException("The visit changed. Review the USB again.");
+
+            string prompt = confirmedVisit is null
+                ? $"No open visit for {media.Root}. Verify registration, layout and signed definitions after screening?\n\nYes saves the verified sequence on this Dock and blocks older definitions. Choose No for screening only. Neither option writes to the USB or issues a visit."
+                : closure is not null
                 ? $"Close visit {closure.VisitId:N}? Confirm all expected results are accounted for by its {closure.Sequence} archived and retired result(s). Dock will screen the drive and recheck the returned receipts."
                 : pending.Count == 0
-                ? $"Scan {media.Root} and archive any verified return evidence?"
-                : $"Scan {media.Root}, archive verified return evidence, and retire {pending.Count} previously archived result file(s)?";
+                ? $"Scan {media.Root} and archive verified evidence for visit {confirmedVisit:N}?"
+                : $"Scan {media.Root} for visit {confirmedVisit:N}, archive verified evidence, and retire {pending.Count} previously archived result file(s)?";
             if (session.Managed)
                 prompt += $"\n\nContinue as {session.Name}?";
 
             var confirmation = MessageBox.Show(this, prompt,
-                "Update USB", MessageBoxButton.OKCancel, MessageBoxImage.Question);
-            if (confirmation != MessageBoxResult.OK)
+                "Update USB", confirmedVisit is null ? MessageBoxButton.YesNoCancel : MessageBoxButton.OKCancel,
+                MessageBoxImage.Question, MessageBoxResult.Cancel);
+            if (confirmation is not (MessageBoxResult.OK or MessageBoxResult.Yes or MessageBoxResult.No))
                 return;
+            Guid? checkMediaId = confirmation == MessageBoxResult.Yes ? registry.ActiveMediaId(media.VolumePath) : null;
+            DateTimeOffset? registrationExpiry = null;
+            UsbDefinitionInventory? inventory = null;
 
             cancellation.Token.ThrowIfCancellationRequested();
             CancelUsbReturnButton.Visibility = Visibility.Visible;
             UsbStatusText.Text = $"USB pilot check pending scan by {App.UsbGate.ScannerNames}.";
             int retired = 0;
             int archived = 0;
+            string? CheckAuthorization()
+            {
+                if (!DockMedia.IsOnlyCandidate(media, DockMedia.FindAll()))
+                    return "The selected USB is no longer the only connected VAXDRIVE USB.";
+
+                return registry?.StatusFor(media.VolumePath) == "Active"
+                    ? null
+                    : "USB registration is no longer active.";
+            }
+
             attemptedReturn = true;
             string? failure = await App.UsbGate.RunAsync(media, (_, token) => Task.Run(() =>
             {
-                if (visits is null)
-                    return;
-
                 token.ThrowIfCancellationRequested();
                 session.ConfirmMediaAccess();
-                archived = UsbReturnImport.Import(visits, media, token, closure);
+                if (CheckAuthorization() is { } blocked)
+                    throw new UnauthorizedAccessException(blocked);
+                archived = UsbReturnImport.Import(visits, media, confirmedVisit, token, closure);
+                if (checkMediaId is Guid mediaId)
+                {
+                    var target = new WindowsUsbIssueTarget(media);
+                    registrationExpiry = UsbRegistrationAuthority.CheckRegistration(mediaId, target);
+                    inventory = target.VerifyDefinitions(DateTimeOffset.UtcNow);
+                    token.ThrowIfCancellationRequested();
+                    if (registry.ActiveMediaId(media.VolumePath) != mediaId || visits.FindReturnVisit(media.VolumePath) is not null)
+                        throw new InvalidDataException("Registration or visit changed. Repeat the check.");
+                    visits.AcceptVerifiedDefinitions(inventory);
+                }
 
                 foreach (PendingUsbCleanup item in pending)
                 {
                     token.ThrowIfCancellationRequested();
+                    if (CheckAuthorization() is { } retirementBlocked)
+                        throw new UnauthorizedAccessException(retirementBlocked);
                     UsbResultRetirement.Retire(visits, media, item);
                     retired++;
                 }
-            }, token), cancellation.Token);
+            }, token), cancellation.Token, CheckAuthorization);
             cancellation.Token.ThrowIfCancellationRequested();
             if (failure is null && registry?.StatusFor(media.VolumePath) != "Active")
                 failure = "USB registration changed during the scan.";
 
+            if (failure is null && registrationExpiry is DateTimeOffset expiry && inventory is not null)
+            {
+                UsbStatusText.Text = $"Screening passed. Registration expires {expiry:u}. Verified definitions {inventory.PackVersion}, sequence {inventory.Sequence}. No visit issued.";
+                return;
+            }
             UsbStatusText.Text = failure is null
-                ? closure is not null
+                ? confirmedVisit is null
+                    ? $"{App.UsbGate.ScannerNames} reported no detections. Screening only. No visit issued."
+                    : closure is not null
                     ? $"Visit {closure.VisitId:N} closed. The cleared reservation is available for a future issue."
                     : $"{App.UsbGate.ScannerNames} reported no detections. Archived {archived} new result file(s) and recorded retirement for {retired}."
                 : $"USB pilot check blocked. {failure}";
+        }
+        catch (VaxDrive.Shared.Definitions.DefinitionPackValidationException ex)
+        {
+            UsbStatusText.Text = $"Definition verification failed. {ex.Message}";
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {

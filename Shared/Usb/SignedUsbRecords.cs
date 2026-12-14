@@ -7,7 +7,9 @@ using System.Text.Json.Serialization;
 namespace VaxDrive.Shared.Usb;
 
 internal sealed record UsbIssue(int Version, Guid MediaId, Guid VisitId, long Sequence,
-    DateTimeOffset IssuedAt, DateTimeOffset ExpiresAt, string DatabaseVersion, UsbFile Database);
+    DateTimeOffset IssuedAt, DateTimeOffset ExpiresAt, string DatabaseVersion, UsbFile Database,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? WorkstationId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? WorkstationKeyDigest = null);
 
 internal sealed record UsbReceipt(int Version, Guid WorkstationId, Guid VisitId, Guid ScanId,
     string IssueDigest, long Sequence, string? PreviousReceiptDigest, UsbFile Result);
@@ -28,6 +30,9 @@ internal sealed record UsbFile(string Name, long Length, string Sha256)
 
 internal sealed record SignedUsbRecord(byte[] Payload, byte[] Signature);
 
+internal sealed record UsbRegistrationCertificate(int Version, Guid MediaId, string VolumePath,
+    DateTimeOffset ValidFrom, DateTimeOffset ExpiresAt);
+
 internal static class SignedUsbRecords
 {
     private const int MaximumRecordBytes = 16 * 1024;
@@ -38,18 +43,86 @@ internal static class SignedUsbRecords
         MaxDepth = 8
     };
 
+    internal static byte[] SignRegistration(UsbRegistrationCertificate registration, ECDsa authority)
+    {
+        if (authority.KeySize != 256 || registration.Version != 1 || registration.MediaId == Guid.Empty ||
+            string.IsNullOrWhiteSpace(registration.VolumePath) || registration.VolumePath.Length > 128 ||
+            registration.ValidFrom == default || registration.ValidFrom >= registration.ExpiresAt)
+            throw new InvalidDataException("Invalid registration identity, signing key or validity period.");
+
+        byte[] payload = JsonSerializer.SerializeToUtf8Bytes(registration, JsonOptions);
+        byte[] signature = authority.SignData(payload, HashAlgorithmName.SHA256,
+            DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+        return JsonSerializer.SerializeToUtf8Bytes(new SignedUsbRecord(payload, signature), JsonOptions);
+    }
+
+    internal const int MaximumRegistrationBytes = 4096;
+
+    internal static UsbRegistrationCertificate VerifyRegistration(ReadOnlySpan<byte> bytes, ECDsa authority, Guid mediaId,
+        string volume, DateTimeOffset now, DateTimeOffset issueExpiry)
+    {
+        if (bytes.IsEmpty || bytes.Length > MaximumRegistrationBytes)
+            throw new InvalidDataException("Invalid registration certificate size.");
+        SignedUsbRecord record;
+        try
+        {
+            record = JsonSerializer.Deserialize<SignedUsbRecord>(bytes, JsonOptions)
+                ?? throw new InvalidDataException("Missing registration certificate.");
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException("Malformed registration certificate.", ex);
+        }
+        var registration = Verify<UsbRegistrationCertificate>(record.Payload, record.Signature, authority);
+        if (registration.Version != 1 || mediaId == Guid.Empty || registration.MediaId != mediaId ||
+            string.IsNullOrWhiteSpace(volume) || volume.Length > 128 ||
+            !string.Equals(volume, registration.VolumePath, StringComparison.OrdinalIgnoreCase) ||
+            registration.ValidFrom == default || now < registration.ValidFrom ||
+            now >= registration.ExpiresAt || issueExpiry > registration.ExpiresAt)
+            throw new InvalidDataException("The registration does not cover this volume and visit.");
+        return registration;
+    }
+
+    internal static string KeyDigest(ECDsa key) =>
+        Convert.ToHexString(SHA256.HashData(key.ExportSubjectPublicKeyInfo()));
+
+    internal static SignedUsbRecord SignIssue(UsbIssue issue, ECDsa issuer, DateTimeOffset now)
+    {
+        if (issue.Version != 2 || issuer.KeySize != 256)
+            throw new InvalidDataException("New issues require version 2 and a P-256 issuer.");
+        ValidateIssue(issue, issue.MediaId, 1, now);
+        if (string.Equals(issue.WorkstationKeyDigest, KeyDigest(issuer), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Issue signing and workstation signing require separate keys.");
+        byte[] payload = JsonSerializer.SerializeToUtf8Bytes(issue, JsonOptions);
+        return new(payload, issuer.SignData(payload, HashAlgorithmName.SHA256,
+            DSASignatureFormat.IeeeP1363FixedFieldConcatenation));
+    }
+
     public static UsbIssue VerifyIssue(ReadOnlySpan<byte> payload, ReadOnlySpan<byte> signature,
         ECDsa trustedDockKey, Guid expectedMediaId, long minimumSequence, DateTimeOffset now)
     {
         var issue = Verify<UsbIssue>(payload, signature, trustedDockKey);
-        if (issue.Version != 1 || expectedMediaId == Guid.Empty || issue.MediaId != expectedMediaId ||
+        ValidateIssue(issue, expectedMediaId, minimumSequence, now);
+        if (issue.Version == 2 && string.Equals(issue.WorkstationKeyDigest, KeyDigest(trustedDockKey), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Issue signing and workstation signing require separate keys.");
+        return issue;
+    }
+
+    private static void ValidateIssue(UsbIssue issue, Guid expectedMediaId, long minimumSequence, DateTimeOffset now)
+    {
+        bool validAssignment = issue.Version switch
+        {
+            1 => issue.WorkstationId is null && issue.WorkstationKeyDigest is null,
+            2 => issue.WorkstationId.GetValueOrDefault() != Guid.Empty && IsDigest(issue.WorkstationKeyDigest),
+            _ => false
+        };
+        if (!validAssignment || expectedMediaId == Guid.Empty || issue.MediaId != expectedMediaId ||
             issue.VisitId == Guid.Empty || issue.Sequence <= 0 || issue.Sequence < minimumSequence ||
             issue.IssuedAt > now || issue.ExpiresAt <= now ||
             string.IsNullOrWhiteSpace(issue.DatabaseVersion) || issue.DatabaseVersion.Length > 128)
             throw new InvalidDataException("The USB issue does not match the current authorization.");
 
         ValidateFile(issue.Database, "definitions.enc");
-        return issue;
     }
 
     // Callers supply the issue and checkpoint from the trusted visit workflow.
@@ -66,6 +139,8 @@ internal static class SignedUsbRecords
                 Convert.ToHexString(SHA256.HashData(encryptedResult))));
         ValidateReceipt(receipt, issue, issueDigest, workstationId, sequence, previousReceiptDigest);
 
+        if (issue.Version == 2 && !string.Equals(issue.WorkstationKeyDigest, KeyDigest(workstationKey), StringComparison.OrdinalIgnoreCase))
+            throw new CryptographicException("The signing key differs from the signed assignment.");
         if (workstationKey.KeySize != 256)
             throw new CryptographicException("USB receipt signing requires a P-256 key.");
 
@@ -94,6 +169,8 @@ internal static class SignedUsbRecords
         ECDsa trustedWorkstationKey, UsbIssue issue, string expectedIssueDigest,
         Guid expectedWorkstationId, long expectedSequence, string? expectedPreviousReceiptDigest)
     {
+        if (issue.Version == 2 && !string.Equals(issue.WorkstationKeyDigest, KeyDigest(trustedWorkstationKey), StringComparison.OrdinalIgnoreCase))
+            throw new CryptographicException("The verification key differs from the signed assignment.");
         var receipt = Verify<UsbReceipt>(payload, signature, trustedWorkstationKey);
         ValidateReceipt(receipt, issue, expectedIssueDigest, expectedWorkstationId, expectedSequence, expectedPreviousReceiptDigest);
         return receipt;
@@ -102,6 +179,8 @@ internal static class SignedUsbRecords
     private static void ValidateReceipt(UsbReceipt receipt, UsbIssue issue, string expectedIssueDigest,
         Guid expectedWorkstationId, long expectedSequence, string? expectedPreviousReceiptDigest)
     {
+        if (issue.Version == 2 && issue.WorkstationId != expectedWorkstationId)
+            throw new InvalidDataException("The workstation differs from the signed assignment.");
         if (receipt.Version != 1 || expectedWorkstationId == Guid.Empty ||
             receipt.WorkstationId != expectedWorkstationId || receipt.VisitId != issue.VisitId ||
             receipt.ScanId == Guid.Empty || !IsDigest(receipt.IssueDigest) ||

@@ -23,7 +23,7 @@ public sealed class UsbReturnImportTests
             string db = Path.Combine(directory, "dock.db");
             const string volume = "fixture-volume";
             DatabaseBootstrap.Initialize(db);
-            var registry = new UsbRegistry(db);
+            var registry = new UsbRegistry(db, DockSession.Engineering);
             Assert.True(registry.Enroll(volume, "Fixture"));
             string media = Assert.Single(registry.List()).Id;
             var store = new UsbVisitStore(db, DockSession.FromRoles("first operator", ["FieldEngineer"]));
@@ -33,10 +33,10 @@ public sealed class UsbReturnImportTests
             Guid recipient = Guid.NewGuid();
             Guid workstationId = Guid.NewGuid();
             var now = DateTimeOffset.UtcNow;
-            var issue = new UsbIssue(1, Guid.ParseExact(media, "N"), Guid.NewGuid(), 1, now, now.AddHours(1),
-                "fixture", new("definitions.enc", 1, Convert.ToHexString(SHA256.HashData([1]))));
-            byte[] baseline = JsonSerializer.SerializeToUtf8Bytes(issue);
-            byte[] signature = issuer.SignData(baseline, HashAlgorithmName.SHA256);
+            var issue = new UsbIssue(2, Guid.ParseExact(media, "N"), Guid.NewGuid(), 1, now, now.AddHours(1),
+                "fixture", new("definitions.enc", 1, Convert.ToHexString(SHA256.HashData([1]))),
+                workstationId, SignedUsbRecords.KeyDigest(workstation));
+            var (baseline, signature) = SignedUsbRecords.SignIssue(issue, issuer, now);
             store.Reserve(media, workstationId, baseline, signature, issuer, workstation, now);
             var visit = Assert.IsType<UsbReturnVisit>(store.FindReturnVisit(volume));
             Guid scanId = Guid.NewGuid();
@@ -88,7 +88,15 @@ public sealed class UsbReturnImportTests
             Assert.Equal(1, UsbReturnImport.ImportReceipts(store, visit, volume, names, Read, Resolve));
             var retryStore = new UsbVisitStore(db, DockSession.FromRoles("second operator", ["Administrator"]));
             Assert.Equal(0, UsbReturnImport.ImportReceipts(retryStore, visit, volume, names, Read, Resolve));
-            Assert.Equal("first operator", Assert.Single(retryStore.RecentVisits(issue.MediaId.ToString("N"))).LatestArchivedBy);
+            retryStore.Reserve(media, workstationId, baseline, signature, issuer, workstation, now);
+            var visitHistory = Assert.Single(retryStore.RecentVisits(media));
+            Assert.Equal("first operator", visitHistory.LatestArchivedBy);
+            Assert.Equal("first operator", visitHistory.ReservedBy);
+            Assert.Equal(issue.Sequence, visitHistory.IssueSequence);
+            Assert.Equal(issue.IssuedAt.UtcDateTime.ToString("O"), visitHistory.IssuedAtUtc);
+            Assert.Equal(issue.ExpiresAt.UtcDateTime.ToString("O"), visitHistory.ExpiresAtUtc);
+            Assert.Equal(SignedUsbRecords.KeyDigest(issuer), visitHistory.IssuerKeyDigest);
+            Assert.Equal(Convert.ToHexString(SHA256.HashData(baseline)), visitHistory.IssueDigest);
             Assert.Equal(files[resultPath], store.ReadArchive(visit.Id, 1));
             command.CommandText = "SELECT EnvelopeTrust || ':' || length(RawJson) FROM Scans";
             Assert.Equal("vax2-signed-workstation:0", command.ExecuteScalar());

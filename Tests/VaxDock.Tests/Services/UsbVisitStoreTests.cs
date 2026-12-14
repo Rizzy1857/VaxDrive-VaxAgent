@@ -19,7 +19,7 @@ public sealed class UsbVisitStoreTests
         string db = Path.Combine(directory, "visit.db");
         try
         {
-            var registry = new UsbRegistry(db);
+            var registry = new UsbRegistry(db, DockSession.Engineering);
             Assert.True(registry.Enroll("volume-fixture", "Fixture"));
             string registration = Assert.Single(registry.List()).Id;
             using var issuer = ECDsa.Create(ECCurve.NamedCurves.nistP256);
@@ -28,13 +28,35 @@ public sealed class UsbVisitStoreTests
             using var recipient = RSA.Create(3072);
             var workstationId = Guid.NewGuid();
             var now = DateTimeOffset.UtcNow;
-            var issue = new UsbIssue(1, Guid.ParseExact(registration, "N"), Guid.NewGuid(), 1,
-                now, now.AddMinutes(1), "fixture", new("definitions.enc", 1, Convert.ToHexString(SHA256.HashData([1]))));
+            var issue = new UsbIssue(2, Guid.ParseExact(registration, "N"), Guid.NewGuid(), 1,
+                now, now.AddMinutes(1), "fixture", new("definitions.enc", 1, Convert.ToHexString(SHA256.HashData([1]))),
+                workstationId, SignedUsbRecords.KeyDigest(workstation));
             byte[] Sign(byte[] bytes) => issuer.SignData(bytes, HashAlgorithmName.SHA256,
                 DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
-            byte[] baseline = JsonSerializer.SerializeToUtf8Bytes(issue);
-            byte[] signature = Sign(baseline);
+            var (baseline, signature) = SignedUsbRecords.SignIssue(issue, issuer, now);
             var visits = new UsbVisitStore(db, DockSession.Engineering);
+            var reusedKey = issue with { WorkstationKeyDigest = SignedUsbRecords.KeyDigest(issuer) };
+            Assert.Throws<InvalidDataException>(() => SignedUsbRecords.SignIssue(reusedKey, issuer, now));
+            byte[] reusedPayload = JsonSerializer.SerializeToUtf8Bytes(reusedKey);
+            Assert.Throws<InvalidDataException>(() =>
+                visits.Reserve(registration, workstationId, reusedPayload, Sign(reusedPayload), issuer, issuer, now));
+            byte[] legacy = JsonSerializer.SerializeToUtf8Bytes(issue with
+                { Version = 1, WorkstationId = null, WorkstationKeyDigest = null });
+            Assert.Throws<InvalidDataException>(() =>
+                visits.Reserve(registration, workstationId, legacy, Sign(legacy), issuer, workstation, now));
+            Assert.Throws<InvalidDataException>(() =>
+                visits.Reserve(registration, Guid.NewGuid(), baseline, signature, issuer, workstation, now));
+            Assert.Throws<InvalidDataException>(() =>
+                visits.Reserve(registration, workstationId, baseline, signature, issuer, wrongWorkstation, now));
+            Assert.Null(visits.FindReturnVisit("volume-fixture"));
+            Execute("""
+                CREATE TRIGGER fail_reservation BEFORE INSERT ON UsbReservationAudit
+                BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END;
+                """);
+            Assert.Throws<SqliteException>(() =>
+                visits.Reserve(registration, workstationId, baseline, signature, issuer, workstation, now));
+            Assert.Empty(visits.RecentVisits(registration));
+            Execute("DROP TRIGGER fail_reservation");
             Assert.Equal(issue, visits.Reserve(registration, workstationId, baseline, signature, issuer, workstation, now));
             Assert.Equal(issue, visits.Reserve(registration, workstationId, baseline, signature, issuer, workstation, now));
 
@@ -111,8 +133,19 @@ public sealed class UsbVisitStoreTests
             Assert.Throws<InvalidDataException>(() =>
                 visits.Reserve(registration, workstationId, baseline, signature, issuer, workstation, now));
             var nextIssue = JsonSerializer.Deserialize<UsbIssue>(conflicting)!;
+            var media = new DockMedia(@"E:\", "volume-fixture");
+            Assert.Equal(0, UsbReturnImport.Import(visits, media, null, CancellationToken.None));
+            Assert.Throws<InvalidDataException>(() =>
+                UsbReturnImport.Import(visits, media, issue.VisitId, CancellationToken.None));
             Assert.Equal(nextIssue,
                 visits.Reserve(registration, workstationId, conflicting, Sign(conflicting), issuer, workstation, now));
+            Assert.Throws<InvalidDataException>(() =>
+                UsbReturnImport.Import(visits, media, null, CancellationToken.None));
+            Assert.Throws<InvalidDataException>(() =>
+                UsbReturnImport.Import(visits, media, issue.VisitId, CancellationToken.None));
+            Assert.Throws<InvalidDataException>(() =>
+                UsbReturnImport.Import(visits, media, nextIssue.VisitId, CancellationToken.None,
+                    new UsbClosureCheckpoint(issue.VisitId, 2, checkpoint)));
 
             string restoredDb = Path.Combine(directory, "restored.db");
             using (var source = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = db }.ToString()))

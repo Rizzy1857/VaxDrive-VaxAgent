@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using VaxDrive.Shared.Usb;
+using VaxDrive.Shared.Definitions;
 using VaxDrive.VaxDock.Services;
 using VaxDrive.Shared.Evidence;
 
@@ -15,7 +16,8 @@ internal sealed record UsbClosureCheckpoint(Guid VisitId, long Sequence, string 
 internal sealed record StoredUsbReceipt(byte[] Payload, byte[] Signature, bool Retired);
 
 internal sealed record UsbVisitSummary(string VisitId, string WorkstationId, long Verified, long Retired,
-    string? ClosedAt, string? ClosedBy, string? LatestArchivedBy)
+    string? ClosedAt, string? ClosedBy, string? LatestArchivedBy, long IssueSequence,
+    string? ReservedBy, string? IssuedAtUtc, string? ExpiresAtUtc, string? IssuerKeyDigest, string? IssueDigest)
 {
     public string Status => ClosedAt != null ? "Closed" : Verified == 0 ? "Reserved" :
         Verified > Retired ? "Cleanup pending" : "Awaiting closure";
@@ -36,6 +38,11 @@ internal sealed class UsbVisitStore
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
+            CREATE TABLE IF NOT EXISTS UsbDefinitionCheckpoint (
+                Id INTEGER PRIMARY KEY CHECK (Id = 1),
+                Sequence INTEGER NOT NULL CHECK (Sequence > 0),
+                InventoryDigest TEXT NOT NULL CHECK (length(InventoryDigest) = 64)
+            );
             CREATE TABLE IF NOT EXISTS UsbVisits (
                 VisitId TEXT PRIMARY KEY NOT NULL,
                 MediaId TEXT NOT NULL REFERENCES UsbRegistrations(Id),
@@ -102,14 +109,46 @@ internal sealed class UsbVisitStore
                 VisitId TEXT PRIMARY KEY NOT NULL REFERENCES UsbVisits(VisitId),
                 PublicKey BLOB NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS UsbReservationAudit (
+                VisitId TEXT PRIMARY KEY NOT NULL REFERENCES UsbVisits(VisitId),
+                ReservedBy TEXT NOT NULL,
+                IssuedAtUtc TEXT NOT NULL,
+                ExpiresAtUtc TEXT NOT NULL,
+                IssuerKeyDigest TEXT NOT NULL,
+                IssueDigest TEXT NOT NULL
+            );
             """;
         command.ExecuteNonQuery();
         transaction.Commit();
     }
 
+    internal void AcceptVerifiedDefinitions(UsbDefinitionInventory inventory)
+    {
+        _session.ConfirmMediaAccess();
+        string digest = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(inventory)));
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        // One sequence across publisher rotation, matching the machine-wide definition policy.
+        command.CommandText = """
+            INSERT INTO UsbDefinitionCheckpoint (Id, Sequence, InventoryDigest)
+            VALUES (1, @sequence, @digest)
+            ON CONFLICT(Id) DO UPDATE SET
+                Sequence = excluded.Sequence, InventoryDigest = excluded.InventoryDigest
+            WHERE excluded.Sequence > UsbDefinitionCheckpoint.Sequence
+               OR (excluded.Sequence = UsbDefinitionCheckpoint.Sequence
+                   AND excluded.InventoryDigest = UsbDefinitionCheckpoint.InventoryDigest)
+            """;
+        command.Parameters.AddWithValue("@sequence", inventory.Sequence);
+        command.Parameters.AddWithValue("@digest", digest);
+        if (command.ExecuteNonQuery() != 1)
+            throw new InvalidDataException("Definition sequence is older than Dock's checkpoint or conflicts with an accepted inventory.");
+    }
+
     internal UsbIssue Reserve(string registrationId, Guid workstationId, byte[] payload, byte[] signature,
         ECDsa trustedIssuer, ECDsa enrolledWorkstationKey, DateTimeOffset now)
     {
+        if (!_session.Allows(DockPermission.MaintainMedia))
+            throw new System.Security.SecurityException("This Dock role cannot reserve a USB visit.");
         if (!Guid.TryParseExact(registrationId, "N", out Guid mediaId) || workstationId == Guid.Empty)
             throw new InvalidDataException("An enrolled media ID and assigned workstation are required.");
 
@@ -117,6 +156,11 @@ internal sealed class UsbVisitStore
             throw new InvalidDataException("The enrolled workstation key must be P-256.");
 
         UsbIssue issue = SignedUsbRecords.VerifyIssue(payload, signature, trustedIssuer, mediaId, 1, now);
+        string keyDigest = SignedUsbRecords.KeyDigest(enrolledWorkstationKey);
+        string issuerDigest = SignedUsbRecords.KeyDigest(trustedIssuer);
+        if (issue.Version == 2 && (issue.WorkstationId != workstationId ||
+            !string.Equals(issue.WorkstationKeyDigest, keyDigest, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidDataException("The signed workstation assignment differs from enrollment.");
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
         using var command = connection.CreateCommand();
@@ -134,11 +178,12 @@ internal sealed class UsbVisitStore
         command.Parameters.AddWithValue("@visit", issue.VisitId.ToString("N"));
         command.Parameters.AddWithValue("@media", registrationId);
         command.Parameters.AddWithValue("@workstation", workstationId.ToString("N"));
-        command.Parameters.AddWithValue("@keyDigest", Convert.ToHexString(SHA256.HashData(enrolledWorkstationKey.ExportSubjectPublicKeyInfo())));
+        command.Parameters.AddWithValue("@keyDigest", keyDigest);
         command.Parameters.AddWithValue("@sequence", issue.Sequence);
         command.Parameters.AddWithValue("@payload", payload);
         command.Parameters.AddWithValue("@signature", signature);
-        if (command.ExecuteNonQuery() == 0)
+        // Legacy records may only retry an identical, already persisted reservation.
+        if (issue.Version == 1 || command.ExecuteNonQuery() == 0)
         {
             command.CommandText = """
                 SELECT EXISTS(SELECT 1 FROM UsbVisits v JOIN UsbRegistrations r ON r.Id = v.MediaId
@@ -148,6 +193,21 @@ internal sealed class UsbVisitStore
                 """;
             if (Convert.ToInt64(command.ExecuteScalar()) != 1)
                 throw new InvalidDataException("Media is inactive or already has a conflicting visit reservation.");
+        }
+
+        else
+        {
+            command.CommandText = """
+                INSERT INTO UsbReservationAudit
+                    (VisitId, ReservedBy, IssuedAtUtc, ExpiresAtUtc, IssuerKeyDigest, IssueDigest)
+                VALUES (@visit, @actor, @issued, @expires, @issuer, @digest)
+                """;
+            command.Parameters.AddWithValue("@actor", _session.Name);
+            command.Parameters.AddWithValue("@issued", issue.IssuedAt.UtcDateTime.ToString("O"));
+            command.Parameters.AddWithValue("@expires", issue.ExpiresAt.UtcDateTime.ToString("O"));
+            command.Parameters.AddWithValue("@issuer", issuerDigest);
+            command.Parameters.AddWithValue("@digest", Convert.ToHexString(SHA256.HashData(payload)));
+            command.ExecuteNonQuery();
         }
 
         command.CommandText = """
@@ -261,6 +321,16 @@ internal sealed class UsbVisitStore
     {
         using var connection = Open();
         return ReadArchive(connection, null, visitId, sequence);
+    }
+
+    internal UsbReturnVisit RequireUnstartedReservation(string volumePath)
+    {
+        _session.ConfirmMediaAccess();
+        var visit = FindReturnVisit(volumePath)
+            ?? throw new InvalidDataException("The volume has no active reservation.");
+        if (FindRecordedReceipt(visit.Id, 1) is not null)
+            throw new InvalidDataException("A visit with archived receipts cannot be published again.");
+        return visit;
     }
 
     internal UsbReturnVisit? FindReturnVisit(string volumePath)
@@ -467,8 +537,10 @@ internal sealed class UsbVisitStore
         command.CommandText = """
             SELECT v.VisitId, v.WorkstationId, v.LastSequence,
                    (SELECT COUNT(*) FROM UsbVisitCleanup k WHERE k.VisitId = v.VisitId),
-                   c.ClosedAt, a.SessionName, archive.AccountName
+                   c.ClosedAt, a.SessionName, archive.AccountName, v.IssueSequence,
+                   audit.ReservedBy, audit.IssuedAtUtc, audit.ExpiresAtUtc, audit.IssuerKeyDigest, audit.IssueDigest
             FROM UsbVisits v
+            LEFT JOIN UsbReservationAudit audit ON audit.VisitId = v.VisitId
             LEFT JOIN UsbVisitClosures c ON c.VisitId = v.VisitId
             LEFT JOIN UsbVisitClosureActors a ON a.VisitId = c.VisitId
             LEFT JOIN UsbReceiptArchiveActors archive
@@ -482,7 +554,10 @@ internal sealed class UsbVisitStore
         while (reader.Read())
             visits.Add(new(reader.GetString(0), reader.GetString(1), reader.GetInt64(2), reader.GetInt64(3),
                 reader.IsDBNull(4) ? null : reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetString(5),
-                reader.IsDBNull(6) ? null : reader.GetString(6)));
+                reader.IsDBNull(6) ? null : reader.GetString(6), reader.GetInt64(7),
+                reader.IsDBNull(8) ? null : reader.GetString(8), reader.IsDBNull(9) ? null : reader.GetString(9),
+                reader.IsDBNull(10) ? null : reader.GetString(10), reader.IsDBNull(11) ? null : reader.GetString(11),
+                reader.IsDBNull(12) ? null : reader.GetString(12)));
         return visits;
     }
 

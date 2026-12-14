@@ -1,5 +1,7 @@
 ﻿using Microsoft.Data.Sqlite;
 
+using VaxDrive.VaxDock.Services;
+
 namespace VaxDrive.VaxDock.Data;
 
 internal sealed record UsbRegistration(string Id, string VolumePath, string Label, string EnrolledAt,
@@ -9,8 +11,11 @@ internal sealed class UsbRegistry
 {
     private readonly string _connectionString;
 
-    public UsbRegistry(string databasePath)
+    private readonly DockSession _session;
+
+    public UsbRegistry(string databasePath, DockSession session)
     {
+        _session = session ?? throw new ArgumentNullException(nameof(session));
         _connectionString = new SqliteConnectionStringBuilder { DataSource = databasePath, ForeignKeys = true }.ToString();
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
@@ -34,6 +39,12 @@ internal sealed class UsbRegistry
             );
             """;
         command.ExecuteNonQuery();
+        command.CommandText = "SELECT COUNT(*) FROM pragma_table_info('UsbRegistrationHistory') WHERE name = 'AccountName' COLLATE NOCASE";
+        if (Convert.ToInt64(command.ExecuteScalar()) == 0)
+        {
+            command.CommandText = "ALTER TABLE UsbRegistrationHistory ADD COLUMN AccountName TEXT";
+            command.ExecuteNonQuery();
+        }
         transaction.Commit();
     }
 
@@ -59,8 +70,20 @@ internal sealed class UsbRegistry
         return command.ExecuteScalar() as string;
     }
 
+    internal Guid ActiveMediaId(string volumePath)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT Id FROM UsbRegistrations WHERE VolumePath = @volume AND Status = 'Active'";
+        command.Parameters.AddWithValue("@volume", volumePath);
+        if (!Guid.TryParseExact(command.ExecuteScalar() as string, "N", out var id) || id == Guid.Empty)
+            throw new System.IO.InvalidDataException("No active USB registration matches this volume.");
+        return id;
+    }
+
     public bool Enroll(string volumePath, string label)
     {
+        _session.ConfirmRegistrationAccess();
         label = label.Trim();
         if (label.Length is < 1 or > 100)
             throw new ArgumentException("Enter an asset label between 1 and 100 characters.");
@@ -90,6 +113,7 @@ internal sealed class UsbRegistry
 
     public bool Retire(string id, string status, string reason)
     {
+        _session.ConfirmRegistrationAccess();
         reason = reason.Trim();
         if (status is not ("Lost" or "Revoked") || reason.Length is < 1 or > 500)
             throw new ArgumentException("Enter a reason between 1 and 500 characters.");
@@ -113,15 +137,16 @@ internal sealed class UsbRegistry
         return true;
     }
 
-    private static void AddHistory(SqliteConnection connection, SqliteTransaction transaction, string id,
+    private void AddHistory(SqliteConnection connection, SqliteTransaction transaction, string id,
         string timestamp, string status, string? reason)
     {
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
-            INSERT INTO UsbRegistrationHistory (MediaId, OccurredAt, Status, Reason)
-            VALUES (@id, @time, @status, @reason)
+            INSERT INTO UsbRegistrationHistory (MediaId, OccurredAt, Status, Reason, AccountName)
+            VALUES (@id, @time, @status, @reason, @actor)
             """;
+        command.Parameters.AddWithValue("@actor", _session.Name);
         command.Parameters.AddWithValue("@id", id);
         command.Parameters.AddWithValue("@time", timestamp);
         command.Parameters.AddWithValue("@status", status);

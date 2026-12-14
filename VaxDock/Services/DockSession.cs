@@ -46,10 +46,19 @@ internal sealed class DockSession
             VerifyManagedMediaAccess(Open());
     }
 
-    internal void VerifyManagedMediaAccess(DockSession current)
+    internal void ConfirmRegistrationAccess()
+    {
+        if (!Allows(DockPermission.ManageRegistration))
+            throw new SecurityException("This Dock role cannot change USB registrations.");
+
+        if (Managed)
+            VerifyManagedMediaAccess(Open(), DockPermission.ManageRegistration);
+    }
+
+    internal void VerifyManagedMediaAccess(DockSession current, DockPermission required = DockPermission.MaintainMedia)
     {
         if (!current.Managed || !string.Equals(Name, current.Name, StringComparison.OrdinalIgnoreCase) ||
-            !current.Allows(DockPermission.MaintainMedia))
+            !current.Allows(required))
             throw new SecurityException("Your Windows account or USB permissions changed. Reopen Dock to continue.");
     }
 

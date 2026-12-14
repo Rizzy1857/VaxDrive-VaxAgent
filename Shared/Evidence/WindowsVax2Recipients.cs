@@ -60,7 +60,7 @@ internal static class WindowsVax2Recipients
     }
 
     internal static Vax2RecipientKey Resolve(IEnumerable<X509Certificate2> certificates, Guid recipientId,
-        string pin, bool requirePrivateKey, DateTimeOffset now)
+        string pin, bool requirePrivateKey, DateTimeOffset now, bool requireCurrent = false)
     {
         X509Certificate2? match = null;
         foreach (var certificate in certificates)
@@ -78,7 +78,7 @@ internal static class WindowsVax2Recipients
             throw new CryptographicException("The pinned VAX2 recipient certificate is unavailable.");
 
         // Archived evidence may require a retained certificate beyond its issuance window.
-        if (!requirePrivateKey && (now < match.NotBefore.ToUniversalTime() || now >= match.NotAfter.ToUniversalTime()))
+        if ((!requirePrivateKey || requireCurrent) && (now < match.NotBefore.ToUniversalTime() || now >= match.NotAfter.ToUniversalTime()))
             throw new CryptographicException("The current VAX2 recipient certificate is outside its validity window.");
 
         var usage = match.Extensions.OfType<X509KeyUsageExtension>().FirstOrDefault();

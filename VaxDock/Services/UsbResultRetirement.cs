@@ -94,6 +94,27 @@ internal static class UsbResultRetirement
         }
     }
 
+    internal static SafeFileHandle LockVerificationDirectory(string directory)
+    {
+        const uint readAttributes = 0x80;
+        const uint shareReadWrite = 3;
+        const uint openExisting = 3;
+        const uint directoryWithoutFollowingLinks = 0x02200000;
+        var handle = CreateFile(directory, readAttributes, shareReadWrite, IntPtr.Zero,
+            openExisting, directoryWithoutFollowingLinks, IntPtr.Zero);
+        var path = new StringBuilder(1024);
+        if (handle.IsInvalid ||
+            !GetFileInformationByHandleEx(handle, 9, out AttributeTagInfo info, (uint)Marshal.SizeOf<AttributeTagInfo>()) ||
+            (info.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory ||
+            GetFinalPathNameByHandle(handle, path, (uint)path.Capacity, 1) != directory.Length ||
+            !string.Equals(path.ToString(), directory, StringComparison.OrdinalIgnoreCase))
+        {
+            handle.Dispose();
+            throw new IOException("Cannot lock the expected USB verification directory.");
+        }
+        return handle;
+    }
+
     internal static void MarkForDeletion(SafeFileHandle handle)
     {
         byte deleteFile = 1;
