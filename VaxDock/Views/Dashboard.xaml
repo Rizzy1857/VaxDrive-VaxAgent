@@ -144,6 +144,9 @@
                     <ProgressBar x:Name="SyncProgressBar" Visibility="Collapsed" IsIndeterminate="True" Height="10" Margin="0,20,0,10"/>
                     <TextBlock x:Name="SyncStatusText" Text="" Foreground="#FFDF4C" TextWrapping="Wrap" FontWeight="SemiBold"/>
                     <Button x:Name="UsbRegistryButton" Visibility="Collapsed" Content="USB registrations" Click="UsbRegistry_Click" HorizontalAlignment="Left" Margin="0,8,0,4"/>
+                    <Button x:Name="SignOutButton" Visibility="Collapsed" Content="Sign out of Dock" Click="SignOut_Click" HorizontalAlignment="Left" Margin="0,8,0,4"/>
+                    <Button x:Name="SignInHistoryButton" Visibility="Collapsed" Content="Recent sign-ins" Click="SignInHistory_Click" HorizontalAlignment="Left" Margin="0,8,0,4"/>
+                    <Button x:Name="CancelUsbReturnButton" Visibility="Collapsed" Content="Cancel USB return" Click="CancelUsbReturn_Click" HorizontalAlignment="Left"/>
                     <TextBlock x:Name="UsbStatusText" Foreground="#FFDF4C" TextWrapping="Wrap" FontWeight="SemiBold"/>
                 </StackPanel>
             </Border>

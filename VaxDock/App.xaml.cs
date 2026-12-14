@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Windows;
+using Microsoft.Win32;
 using VaxDrive.VaxDock.Data;
 using VaxDrive.VaxDock.Services;
 
@@ -9,6 +10,9 @@ namespace VaxDrive.VaxDock;
 public partial class App : Application
 {
     private bool _databaseInitialized;
+    private bool _watchingWindowsSession;
+    private long? _signInId;
+    private string? _sessionEndReason;
     internal static DockSession Session { get; private set; } = DockSession.Engineering;
     public static ScanRepository ScanRepo { get; private set; } = null!;
     public static DeviceRepository DeviceRepo { get; private set; } = null!;
@@ -24,6 +28,7 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
         try
         {
@@ -36,13 +41,36 @@ public partial class App : Application
             return;
         }
 
+        if (Session.Managed)
+        {
+            SystemEvents.SessionSwitch += OnWindowsSessionSwitch;
+            _watchingWindowsSession = true;
+
+            if (new Views.DockSignInWindow(Session.Name).ShowDialog() != true)
+            {
+                Shutdown();
+                return;
+            }
+        }
+
         string dbPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "VaxDrive.db");
         DatabaseBootstrap.Initialize(dbPath);
         _databaseInitialized = true;
+        try
+        {
+            _signInId = DockSignInHistory.Record(Session);
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException)
+        {
+            MessageBox.Show("Dock could not save this sign-in. Contact your Dock administrator.",
+                "Sign-in unavailable", MessageBoxButton.OK, MessageBoxImage.Warning);
+            Shutdown(1);
+            return;
+        }
         if (UsbPilotEnabled)
         {
             UsbRegistrations = new UsbRegistry(dbPath);
-            UsbVisits = new UsbVisitStore(dbPath);
+            UsbVisits = new UsbVisitStore(dbPath, Session);
         }
 
         Quarantine = new QuarantineService();
@@ -58,12 +86,56 @@ public partial class App : Application
             Detector.Start();
 
         MainWindow = new Views.Dashboard();
+        ShutdownMode = ShutdownMode.OnMainWindowClose;
         MainWindow.Show();
+    }
+
+    internal void SignOutOfDock()
+    {
+        if (Session.Managed)
+            EndManagedSession("Signed out of Dock");
+    }
+
+    private void EndManagedSession(string reason)
+    {
+        if (_sessionEndReason is not null || Dispatcher.HasShutdownStarted)
+            return;
+
+        _sessionEndReason = reason;
+        Shutdown();
+    }
+
+    private void OnWindowsSessionSwitch(object sender, SessionSwitchEventArgs e)
+    {
+        string? reason = e.Reason switch
+        {
+            SessionSwitchReason.SessionLock => "Windows locked",
+            SessionSwitchReason.SessionLogoff => "Windows signed out",
+            SessionSwitchReason.ConsoleDisconnect or SessionSwitchReason.RemoteDisconnect => "Windows disconnected",
+            _ => null
+        };
+        if (reason is not null)
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Send,
+                new Action(() => EndManagedSession(reason)));
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
+        if (_watchingWindowsSession)
+            SystemEvents.SessionSwitch -= OnWindowsSessionSwitch;
         Detector?.Dispose();
+        if (_signInId is long signInId)
+        {
+            try
+            {
+                DockSignInHistory.RecordClosure(signInId, _sessionEndReason ?? "Dock closed");
+            }
+            catch (Microsoft.Data.Sqlite.SqliteException ex)
+            {
+                System.Diagnostics.Trace.TraceWarning("Could not save Dock session closure. SQLite error {0}.",
+                    ex.SqliteErrorCode);
+            }
+        }
         if (_databaseInitialized)
             DatabaseBootstrap.GetConnection().Dispose();
         base.OnExit(e);

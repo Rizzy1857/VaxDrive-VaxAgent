@@ -5,6 +5,7 @@ using Microsoft.Data.Sqlite;
 using VaxDrive.Shared.Evidence;
 using VaxDrive.Shared.Usb;
 using VaxDrive.VaxDock.Data;
+using VaxDrive.VaxDock.Services;
 using Xunit;
 
 namespace VaxDock.Tests.Services;
@@ -33,7 +34,7 @@ public sealed class UsbVisitStoreTests
                 DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
             byte[] baseline = JsonSerializer.SerializeToUtf8Bytes(issue);
             byte[] signature = Sign(baseline);
-            var visits = new UsbVisitStore(db);
+            var visits = new UsbVisitStore(db, DockSession.Engineering);
             Assert.Equal(issue, visits.Reserve(registration, workstationId, baseline, signature, issuer, workstation, now));
             Assert.Equal(issue, visits.Reserve(registration, workstationId, baseline, signature, issuer, workstation, now));
 
@@ -67,7 +68,7 @@ public sealed class UsbVisitStoreTests
             Execute("DROP TRIGGER corrupt_archive");
             Assert.Equal(1, visits.RecordVerifiedReceipt(issue.VisitId, first.Payload, first.Signature, result, workstation).Sequence);
 
-            visits = new UsbVisitStore(db);
+            visits = new UsbVisitStore(db, DockSession.Engineering);
             Assert.Equal(result, visits.ReadArchive(issue.VisitId, 1));
             Assert.Throws<InvalidDataException>(() =>
                 visits.RecordVerifiedReceipt(issue.VisitId, first.Payload, first.Signature, result, workstation));
@@ -84,18 +85,28 @@ public sealed class UsbVisitStoreTests
             Assert.Throws<InvalidDataException>(() =>
                 visits.PrepareCleanup(issue.VisitId, 1, "volume-replacement", resultDigest, now));
             visits.PrepareCleanup(issue.VisitId, 1, "volume-fixture", resultDigest, now);
-            visits = new UsbVisitStore(db);
+            visits = new UsbVisitStore(db, DockSession.Engineering);
             Assert.Null(visits.CleanupIntent(issue.VisitId, 1, "volume-replacement"));
             Assert.Equal(resultDigest, visits.CleanupIntent(issue.VisitId, 1, "volume-fixture"));
             visits.PrepareCleanup(issue.VisitId, 1, "volume-fixture", resultDigest, now);
             visits.RecordRetiredResult(issue.VisitId, 1, "volume-fixture", resultDigest, now);
-            visits = new UsbVisitStore(db);
+            visits = new UsbVisitStore(db, DockSession.Engineering);
             Assert.Throws<InvalidDataException>(() => visits.CloseReturnedVisit(issue.VisitId, 2, checkpoint, now));
             visits.RecordRetiredResult(issue.VisitId, 1, "volume-fixture", resultDigest, now);
             visits.PrepareCleanup(issue.VisitId, 2, "volume-fixture", resultDigest, now);
             visits.RecordRetiredResult(issue.VisitId, 2, "volume-fixture", resultDigest, now);
+            var field = new UsbVisitStore(db, DockSession.FromRoles("operator", ["FieldEngineer"]));
+            Assert.Throws<UnauthorizedAccessException>(() => field.RecentVisits(registration));
+            var auditor = new UsbVisitStore(db, DockSession.FromRoles("reader", ["Auditor"]));
+            Assert.Throws<UnauthorizedAccessException>(() => auditor.CloseReturnedVisit(issue.VisitId, 2, checkpoint, now));
+            field.CloseReturnedVisit(issue.VisitId, 2, checkpoint, now);
             visits.CloseReturnedVisit(issue.VisitId, 2, checkpoint, now);
-            visits.CloseReturnedVisit(issue.VisitId, 2, checkpoint, now);
+            var history = new UsbVisitStore(db, DockSession.FromRoles("admin", ["Administrator"]));
+            var closed = Assert.Single(history.RecentVisits(registration));
+            Assert.Equal("operator", closed.ClosedBy);
+            Assert.Equal("Closed", closed.Status);
+            Assert.Equal(2L, closed.Retired);
+            Assert.Empty(history.RecentVisits(Guid.NewGuid().ToString("N")));
             Assert.Equal(result, visits.ReadArchive(issue.VisitId, 2));
             Assert.Throws<InvalidDataException>(() =>
                 visits.Reserve(registration, workstationId, baseline, signature, issuer, workstation, now));
@@ -115,7 +126,7 @@ public sealed class UsbVisitStoreTests
                 Assert.Equal("ok", check.ExecuteScalar());
             }
 
-            var recovered = new UsbVisitStore(restoredDb);
+            var recovered = new UsbVisitStore(restoredDb, DockSession.Engineering);
             Assert.Equal(result, recovered.ReadArchive(issue.VisitId, 1));
             Assert.Equal(result, recovered.ReadArchive(issue.VisitId, 2));
             Assert.Null(recovered.FindClosureCheckpoint("volume-fixture"));

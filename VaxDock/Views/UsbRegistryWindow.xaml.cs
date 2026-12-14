@@ -18,6 +18,21 @@ public partial class UsbRegistryWindow : Window
         Registrations.ItemsSource = _registry.List();
     }
 
+    private void RegistrationChanged(object sender, SelectionChangedEventArgs e)
+    {
+        Visits.ItemsSource = null;
+        if (Registrations.SelectedItem is not UsbRegistration registration)
+            return;
+        try
+        {
+            Visits.ItemsSource = App.UsbVisits?.RecentVisits(registration.Id);
+        }
+        catch (Exception ex) when (ex is SqliteException or UnauthorizedAccessException or IOException)
+        {
+            StatusText.Text = $"Visit history unavailable. {ex.Message}";
+        }
+    }
+
     private void Enroll_Click(object sender, RoutedEventArgs e) => UpdateRegistry(() =>
     {
         var candidates = DockMedia.FindAll().Take(2).ToArray();

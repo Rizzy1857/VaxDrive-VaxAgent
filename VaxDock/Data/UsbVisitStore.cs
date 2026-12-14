@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using VaxDrive.Shared.Usb;
+using VaxDrive.VaxDock.Services;
 using VaxDrive.Shared.Evidence;
 
 namespace VaxDrive.VaxDock.Data;
@@ -13,12 +14,22 @@ internal sealed record UsbReturnVisit(Guid Id, byte[] Issue, byte[] Signature, b
 internal sealed record UsbClosureCheckpoint(Guid VisitId, long Sequence, string ReceiptDigest);
 internal sealed record StoredUsbReceipt(byte[] Payload, byte[] Signature, bool Retired);
 
+internal sealed record UsbVisitSummary(string VisitId, string WorkstationId, long Verified, long Retired,
+    string? ClosedAt, string? ClosedBy, string? LatestArchivedBy)
+{
+    public string Status => ClosedAt != null ? "Closed" : Verified == 0 ? "Reserved" :
+        Verified > Retired ? "Cleanup pending" : "Awaiting closure";
+}
+
 internal sealed class UsbVisitStore
 {
     private readonly string _connectionString;
 
-    internal UsbVisitStore(string databasePath)
+    private readonly DockSession _session;
+
+    internal UsbVisitStore(string databasePath, DockSession session)
     {
+        _session = session ?? throw new ArgumentNullException(nameof(session));
         _connectionString = new SqliteConnectionStringBuilder { DataSource = databasePath, ForeignKeys = true }.ToString();
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
@@ -54,6 +65,14 @@ internal sealed class UsbVisitStore
                 PRIMARY KEY (VisitId, Sequence),
                 FOREIGN KEY (VisitId, Sequence) REFERENCES UsbVisitReceipts(VisitId, Sequence)
             );
+            CREATE TABLE IF NOT EXISTS UsbReceiptArchiveActors (
+                VisitId TEXT NOT NULL,
+                Sequence INTEGER NOT NULL,
+                AccountName TEXT NOT NULL,
+                ArchivedAtUtc TEXT NOT NULL,
+                PRIMARY KEY (VisitId, Sequence),
+                FOREIGN KEY (VisitId, Sequence) REFERENCES UsbEvidenceArchive(VisitId, Sequence)
+            );
             CREATE TABLE IF NOT EXISTS UsbCleanupIntents (
                 VisitId TEXT NOT NULL,
                 Sequence INTEGER NOT NULL,
@@ -74,6 +93,10 @@ internal sealed class UsbVisitStore
             CREATE TABLE IF NOT EXISTS UsbVisitClosures (
                 VisitId TEXT PRIMARY KEY NOT NULL REFERENCES UsbVisits(VisitId),
                 ClosedAt TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS UsbVisitClosureActors (
+                VisitId TEXT PRIMARY KEY NOT NULL REFERENCES UsbVisitClosures(VisitId),
+                SessionName TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS UsbVisitWorkstationKeys (
                 VisitId TEXT PRIMARY KEY NOT NULL REFERENCES UsbVisits(VisitId),
@@ -215,6 +238,17 @@ internal sealed class UsbVisitStore
         command.Parameters.AddWithValue("@previous", lastSequence);
         if (command.ExecuteNonQuery() != 1)
             throw new InvalidDataException("The visit checkpoint changed during verification.");
+
+        if (_session.Managed)
+        {
+            command.CommandText = """
+                INSERT INTO UsbReceiptArchiveActors (VisitId, Sequence, AccountName, ArchivedAtUtc)
+                VALUES (@visit, @sequence, @account, @archivedAt)
+                """;
+            command.Parameters.AddWithValue("@account", _session.Name);
+            command.Parameters.AddWithValue("@archivedAt", DateTimeOffset.UtcNow.ToString("O"));
+            command.ExecuteNonQuery();
+        }
 
         transaction.Commit();
         return receipt;
@@ -423,8 +457,39 @@ internal sealed class UsbVisitStore
         return checkpoint;
     }
 
+    internal IReadOnlyList<UsbVisitSummary> RecentVisits(string mediaId)
+    {
+        if (!_session.Allows(DockPermission.ManageRegistration))
+            throw new UnauthorizedAccessException("USB history requires registration access.");
+
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT v.VisitId, v.WorkstationId, v.LastSequence,
+                   (SELECT COUNT(*) FROM UsbVisitCleanup k WHERE k.VisitId = v.VisitId),
+                   c.ClosedAt, a.SessionName, archive.AccountName
+            FROM UsbVisits v
+            LEFT JOIN UsbVisitClosures c ON c.VisitId = v.VisitId
+            LEFT JOIN UsbVisitClosureActors a ON a.VisitId = c.VisitId
+            LEFT JOIN UsbReceiptArchiveActors archive
+                ON archive.VisitId = v.VisitId AND archive.Sequence = v.LastSequence
+            WHERE v.MediaId = @media
+            ORDER BY v.IssueSequence DESC LIMIT 50
+            """;
+        command.Parameters.AddWithValue("@media", mediaId);
+        using var reader = command.ExecuteReader();
+        var visits = new List<UsbVisitSummary>();
+        while (reader.Read())
+            visits.Add(new(reader.GetString(0), reader.GetString(1), reader.GetInt64(2), reader.GetInt64(3),
+                reader.IsDBNull(4) ? null : reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetString(5),
+                reader.IsDBNull(6) ? null : reader.GetString(6)));
+        return visits;
+    }
+
     internal void CloseReturnedVisit(Guid visitId, long reconciledSequence, string reconciledReceiptDigest, DateTimeOffset now)
     {
+        if (!_session.Allows(DockPermission.MaintainMedia))
+            throw new UnauthorizedAccessException("Visit closure requires media maintenance access.");
         if (reconciledSequence <= 0)
             throw new InvalidDataException("A verified return checkpoint is required.");
 
@@ -470,7 +535,11 @@ internal sealed class UsbVisitStore
                 throw new InvalidDataException("A cleanup record does not match its verified archive.");
         }
 
-        command.CommandText = "INSERT INTO UsbVisitClosures (VisitId, ClosedAt) VALUES (@visit, @time)";
+        command.CommandText = """
+            INSERT INTO UsbVisitClosures (VisitId, ClosedAt) VALUES (@visit, @time);
+            INSERT INTO UsbVisitClosureActors (VisitId, SessionName) VALUES (@visit, @actor);
+            """;
+        command.Parameters.AddWithValue("@actor", _session.Name);
         command.Parameters.AddWithValue("@time", now.ToString("O"));
         command.ExecuteNonQuery();
         transaction.Commit();

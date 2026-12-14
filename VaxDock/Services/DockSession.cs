@@ -13,13 +13,15 @@ internal enum DockPermission
     Intelligence = 8,
     MaintainMedia = 16,
     ManageRegistration = 32,
-    Publish = 64
+    Publish = 64,
+    ViewSignInHistory = 128
 }
 
 internal sealed class DockSession
 {
     private const DockPermission All = DockPermission.Review | DockPermission.Triage | DockPermission.Export |
-        DockPermission.Intelligence | DockPermission.MaintainMedia | DockPermission.ManageRegistration | DockPermission.Publish;
+        DockPermission.Intelligence | DockPermission.MaintainMedia | DockPermission.ManageRegistration | DockPermission.Publish |
+        DockPermission.ViewSignInHistory;
 
     internal static DockSession Engineering { get; } = new("Engineering session", All, false);
     private readonly DockPermission _permissions;
@@ -34,6 +36,22 @@ internal sealed class DockSession
     internal string Name { get; }
     internal bool Managed { get; }
     internal bool Allows(DockPermission permission) => (_permissions & permission) == permission;
+
+    internal void ConfirmMediaAccess()
+    {
+        if (!Allows(DockPermission.MaintainMedia))
+            throw new SecurityException("This Dock role cannot process USB returns.");
+
+        if (Managed)
+            VerifyManagedMediaAccess(Open());
+    }
+
+    internal void VerifyManagedMediaAccess(DockSession current)
+    {
+        if (!current.Managed || !string.Equals(Name, current.Name, StringComparison.OrdinalIgnoreCase) ||
+            !current.Allows(DockPermission.MaintainMedia))
+            throw new SecurityException("Your Windows account or USB permissions changed. Reopen Dock to continue.");
+    }
 
     internal static DockSession Open()
     {
@@ -85,7 +103,7 @@ internal sealed class DockSession
                     permissions |= DockPermission.MaintainMedia;
                     break;
                 case "Auditor":
-                    permissions |= DockPermission.Review;
+                    permissions |= DockPermission.Review | DockPermission.ViewSignInHistory;
                     break;
                 case "Publisher":
                     publisher = true;

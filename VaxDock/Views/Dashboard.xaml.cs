@@ -11,6 +11,8 @@ namespace VaxDrive.VaxDock.Views;
 
 public partial class Dashboard : Window
 {
+    private CancellationTokenSource? _usbReturnCancellation;
+    private bool _closed;
     private bool _isCadenceAlertDismissed = false;
 
     public Dashboard()
@@ -18,16 +20,41 @@ public partial class Dashboard : Window
         InitializeComponent();
         UsbRegistryButton.Visibility = App.UsbPilotEnabled && App.Session.Allows(DockPermission.ManageRegistration)
             ? Visibility.Visible : Visibility.Collapsed;
+        if (App.Session.Managed && App.Session.Allows(DockPermission.ViewSignInHistory))
+            SignInHistoryButton.Visibility = Visibility.Visible;
         if (App.Session.Managed)
+        {
             Title += $" - {App.Session.Name}";
+            SignOutButton.Visibility = Visibility.Visible;
+        }
         Loaded += Dashboard_Loaded;
         App.Detector.OnIngestCompleted += OnIngestCompleted;
         App.Detector.UsbStatusChanged += OnUsbStatusChanged;
         Closed += (_, _) =>
         {
+            _closed = true;
+            _usbReturnCancellation?.Cancel();
             App.Detector.OnIngestCompleted -= OnIngestCompleted;
             App.Detector.UsbStatusChanged -= OnUsbStatusChanged;
         };
+    }
+
+    private void SignOut_Click(object sender, RoutedEventArgs e)
+    {
+        ((App)Application.Current).SignOutOfDock();
+    }
+
+    private void SignInHistory_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            new DockSignInHistoryWindow(App.Session) { Owner = this }.ShowDialog();
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            MessageBox.Show(this, "Dock could not open sign-in history.", "Sign-in history",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     private void Dashboard_Loaded(object sender, RoutedEventArgs e)
@@ -286,10 +313,17 @@ public partial class Dashboard : Window
 
     private async Task CheckPilotUsbAsync()
     {
+        if (_closed || _usbReturnCancellation is not null)
+            return;
+
+        using var cancellation = new CancellationTokenSource();
+        _usbReturnCancellation = cancellation;
         ActionCards.IsEnabled = false;
         bool attemptedReturn = false;
         try
         {
+            DockSession session = App.Session;
+            session.ConfirmMediaAccess();
             DockMedia[] candidates = DockMedia.FindAll().Take(2).ToArray();
             if (candidates.Length != 1)
             {
@@ -317,11 +351,16 @@ public partial class Dashboard : Window
                 : pending.Count == 0
                 ? $"Scan {media.Root} and archive any verified return evidence?"
                 : $"Scan {media.Root}, archive verified return evidence, and retire {pending.Count} previously archived result file(s)?";
-            var confirmation = MessageBox.Show(prompt,
+            if (session.Managed)
+                prompt += $"\n\nContinue as {session.Name}?";
+
+            var confirmation = MessageBox.Show(this, prompt,
                 "Update USB", MessageBoxButton.OKCancel, MessageBoxImage.Question);
             if (confirmation != MessageBoxResult.OK)
                 return;
 
+            cancellation.Token.ThrowIfCancellationRequested();
+            CancelUsbReturnButton.Visibility = Visibility.Visible;
             UsbStatusText.Text = $"USB pilot check pending scan by {App.UsbGate.ScannerNames}.";
             int retired = 0;
             int archived = 0;
@@ -331,6 +370,8 @@ public partial class Dashboard : Window
                 if (visits is null)
                     return;
 
+                token.ThrowIfCancellationRequested();
+                session.ConfirmMediaAccess();
                 archived = UsbReturnImport.Import(visits, media, token, closure);
 
                 foreach (PendingUsbCleanup item in pending)
@@ -339,7 +380,8 @@ public partial class Dashboard : Window
                     UsbResultRetirement.Retire(visits, media, item);
                     retired++;
                 }
-            }, token), CancellationToken.None);
+            }, token), cancellation.Token);
+            cancellation.Token.ThrowIfCancellationRequested();
             if (failure is null && registry?.StatusFor(media.VolumePath) != "Active")
                 failure = "USB registration changed during the scan.";
 
@@ -349,16 +391,33 @@ public partial class Dashboard : Window
                     : $"{App.UsbGate.ScannerNames} reported no detections. Archived {archived} new result file(s) and recorded retirement for {retired}."
                 : $"USB pilot check blocked. {failure}";
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException or System.Security.Cryptography.CryptographicException or System.Text.Json.JsonException)
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            if (!_closed)
+                UsbStatusText.Text = "USB return canceled. Run Update USB again to review remaining work.";
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException or System.Security.Cryptography.CryptographicException or System.Text.Json.JsonException or System.Security.SecurityException)
         {
             UsbStatusText.Text = $"USB pilot check failed. {ex.Message}";
         }
         finally
         {
-            ActionCards.IsEnabled = true;
-            if (attemptedReturn)
-                RefreshData();
+            _usbReturnCancellation = null;
+            if (!_closed)
+            {
+                CancelUsbReturnButton.Visibility = Visibility.Collapsed;
+                CancelUsbReturnButton.IsEnabled = true;
+                ActionCards.IsEnabled = true;
+                if (attemptedReturn)
+                    RefreshData();
+            }
         }
+    }
+
+    private void CancelUsbReturn_Click(object sender, RoutedEventArgs e)
+    {
+        CancelUsbReturnButton.IsEnabled = false;
+        _usbReturnCancellation?.Cancel();
     }
 
     private void Filter_Changed(object sender, RoutedEventArgs e)

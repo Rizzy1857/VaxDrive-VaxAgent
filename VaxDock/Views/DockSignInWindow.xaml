@@ -1,0 +1,18 @@
+<Window x:Class="VaxDrive.VaxDock.Views.DockSignInWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Sign in to VaxDock" Width="460" SizeToContent="Height"
+        ResizeMode="NoResize" WindowStartupLocation="CenterScreen"
+        FocusManager.FocusedElement="{Binding ElementName=ContinueButton}">
+    <StackPanel Margin="28">
+        <TextBlock Text="Sign in to VaxDock" Style="{StaticResource HeadingStyle}"/>
+        <TextBlock Text="Windows account" Style="{StaticResource SubHeadingStyle}"/>
+        <TextBlock x:Name="AccountName" TextWrapping="Wrap" FontWeight="SemiBold"/>
+        <TextBlock Text="To use a different account, switch users in Windows and reopen VaxDock."
+                   TextWrapping="Wrap" Margin="0,14,0,18"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Content="Cancel" IsCancel="True"/>
+            <Button x:Name="ContinueButton" Content="Continue" IsDefault="True" Click="Continue_Click"/>
+        </StackPanel>
+    </StackPanel>
+</Window>

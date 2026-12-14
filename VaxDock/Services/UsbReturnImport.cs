@@ -54,7 +54,7 @@ internal static class UsbReturnImport
             throw new InvalidDataException("The USB return folder contains too many entries.");
 
         int imported = ImportReceipts(store, visit, media.VolumePath, names, Read,
-            WindowsVax2Recipients.OpenDecryptionKey, closure);
+            WindowsVax2Recipients.OpenDecryptionKey, closure, token);
         if (closure is not null)
         {
             token.ThrowIfCancellationRequested();
@@ -77,13 +77,14 @@ internal static class UsbReturnImport
 
     internal static int ImportReceipts(UsbVisitStore store, UsbReturnVisit visit, string volumePath,
         IEnumerable<string?> names, Func<string, int, byte[]?> read, Func<Guid, Vax2RecipientKey> resolveRecipient,
-        UsbClosureCheckpoint? closure = null)
+        UsbClosureCheckpoint? closure = null, CancellationToken token = default)
     {
         var receipts = new List<(long Sequence, Guid ScanId, byte[] Payload, byte[] Signature)>();
         var resultNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var signatureNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (string? name in names)
         {
+            token.ThrowIfCancellationRequested();
             if (name is not null && name.EndsWith(".vax", StringComparison.Ordinal))
             {
                 if (!Guid.TryParseExact(name[..^4], "N", out _) || !resultNames.Add(name))
@@ -133,6 +134,7 @@ internal static class UsbReturnImport
         int archived = 0;
         foreach (var receipt in receipts.OrderBy(entry => entry.Sequence))
         {
+            token.ThrowIfCancellationRequested();
             var recorded = store.FindRecordedReceipt(visit.Id, receipt.Sequence);
             if (recorded is not null &&
                 (!receipt.Payload.AsSpan().SequenceEqual(recorded.Payload) ||
@@ -163,6 +165,7 @@ internal static class UsbReturnImport
 
             store.RecordVerifiedReceipt(visit.Id, receipt.Payload, receipt.Signature, result, signer, (verified, connection, transaction) =>
             {
+                token.ThrowIfCancellationRequested();
                 using var recipient = resolveRecipient(Vax2Envelope.ReadRecipientId(result));
                 Vax2Evidence evidence = Vax2Envelope.Decrypt(result, recipient.RecipientId, recipient.Key);
                 try
@@ -174,6 +177,7 @@ internal static class UsbReturnImport
 
                     ScanRepository.UpsertWithinTransaction(connection, transaction, validated.Result, string.Empty,
                         validated.SchemaVersion, ScanRepository.ReceiptVerifiedTrust, verified.Result.Sha256, verified.Result.Name);
+                    token.ThrowIfCancellationRequested();
                 }
                 finally
                 {

@@ -89,3 +89,15 @@ CREATE TABLE IF NOT EXISTS DockAuditOutbox (
     QueuedAt TEXT NOT NULL,
     AcknowledgedAt TEXT
 );
+
+CREATE TABLE IF NOT EXISTS DockSignIns (
+    Id INTEGER PRIMARY KEY,
+    AccountName TEXT NOT NULL,
+    ConfirmedAtUtc TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS DockSignInClosures (
+    SignInId INTEGER PRIMARY KEY REFERENCES DockSignIns(Id),
+    EndedAtUtc TEXT NOT NULL,
+    Reason TEXT NOT NULL
+);

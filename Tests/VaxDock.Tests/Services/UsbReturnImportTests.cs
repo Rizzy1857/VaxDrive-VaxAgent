@@ -26,7 +26,7 @@ public sealed class UsbReturnImportTests
             var registry = new UsbRegistry(db);
             Assert.True(registry.Enroll(volume, "Fixture"));
             string media = Assert.Single(registry.List()).Id;
-            var store = new UsbVisitStore(db);
+            var store = new UsbVisitStore(db, DockSession.FromRoles("first operator", ["FieldEngineer"]));
             using var issuer = ECDsa.Create(ECCurve.NamedCurves.nistP256);
             using var workstation = ECDsa.Create(ECCurve.NamedCurves.nistP256);
             using var key = RSA.Create(3072);
@@ -80,11 +80,15 @@ public sealed class UsbReturnImportTests
             Assert.Equal(0L, command.ExecuteScalar());
             command.CommandText = "SELECT COUNT(*) FROM DockAuditOutbox";
             Assert.Equal(0L, command.ExecuteScalar());
+            command.CommandText = "SELECT COUNT(*) FROM UsbReceiptArchiveActors";
+            Assert.Equal(0L, command.ExecuteScalar());
             Assert.Null(store.FindRecordedReceipt(visit.Id, 1));
             command.CommandText = "DROP TRIGGER fail_archive";
             command.ExecuteNonQuery();
             Assert.Equal(1, UsbReturnImport.ImportReceipts(store, visit, volume, names, Read, Resolve));
-            Assert.Equal(0, UsbReturnImport.ImportReceipts(store, visit, volume, names, Read, Resolve));
+            var retryStore = new UsbVisitStore(db, DockSession.FromRoles("second operator", ["Administrator"]));
+            Assert.Equal(0, UsbReturnImport.ImportReceipts(retryStore, visit, volume, names, Read, Resolve));
+            Assert.Equal("first operator", Assert.Single(retryStore.RecentVisits(issue.MediaId.ToString("N"))).LatestArchivedBy);
             Assert.Equal(files[resultPath], store.ReadArchive(visit.Id, 1));
             command.CommandText = "SELECT EnvelopeTrust || ':' || length(RawJson) FROM Scans";
             Assert.Equal("vax2-signed-workstation:0", command.ExecuteScalar());

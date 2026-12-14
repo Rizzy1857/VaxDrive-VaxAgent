@@ -1,0 +1,15 @@
+<Window x:Class="VaxDrive.VaxDock.Views.DockSignInHistoryWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Recent Dock sign-ins" Width="900" Height="420"
+        WindowStartupLocation="CenterOwner">
+    <DataGrid x:Name="Entries" Margin="16" AutoGenerateColumns="False"
+              IsReadOnly="True" CanUserAddRows="False">
+        <DataGrid.Columns>
+            <DataGridTextColumn Header="Windows account" Binding="{Binding AccountName}" Width="*"/>
+            <DataGridTextColumn Header="Confirmed at (UTC)" Binding="{Binding ConfirmedAtUtc}" Width="*"/>
+            <DataGridTextColumn Header="Ended at (UTC)" Binding="{Binding EndedAtUtc}" Width="*"/>
+            <DataGridTextColumn Header="End reason" Binding="{Binding EndReason}" Width="*"/>
+        </DataGrid.Columns>
+    </DataGrid>
+</Window>
