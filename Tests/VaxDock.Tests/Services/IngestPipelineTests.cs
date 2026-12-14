@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Microsoft.Data.Sqlite;
 using Xunit;
 using VaxDrive.Models;
+using VaxDrive.Shared.Evidence;
 using VaxDrive.VaxDock.Data;
 using VaxDrive.VaxDock.Services;
 
@@ -68,6 +69,36 @@ public sealed class IngestPipelineTests : IDisposable
         command.CommandText = "SELECT COUNT(*) FROM Scans WHERE ScanId = @scanId;";
         command.Parameters.AddWithValue("@scanId", scanId);
         Assert.Equal(1L, Convert.ToInt64(command.ExecuteScalar()));
+    }
+
+    [Theory]
+    [InlineData(1, 1, 0)]
+    [InlineData(2, 0, 1)]
+    public async Task RunAsync_Vax2UsesRecipientKeyAndChecksAuthenticatedSchema(
+        int envelopeSchema, int imported, int rejected)
+    {
+        using RSA recipient = RSA.Create(3072);
+        var id = Guid.NewGuid();
+        var result = CreateResult("11111111-2222-3333-4444-555555555555", "Windows fixture");
+        byte[] envelope = Vax2Envelope.Encrypt(JsonSerializer.SerializeToUtf8Bytes(result),
+            id, recipient, envelopeSchema, SHA256.HashData("build"u8));
+        File.WriteAllBytes(Path.Combine(_driveRoot, "results", "2026-09-29", "recipient.vax"), envelope);
+        var pipeline = new IngestPipeline(new ScanRepository(), new QuarantineService(), requestedId =>
+        {
+            Assert.Equal(id, requestedId);
+            return new Vax2RecipientKey(id, RSA.Create(recipient.ExportParameters(true)));
+        });
+
+        var summary = await pipeline.RunAsync(_driveRoot, null, null);
+        Assert.Equal(imported, summary.Imported);
+        Assert.Equal(rejected, summary.Rejected);
+
+        using var command = DatabaseBootstrap.GetConnection().CreateCommand();
+        command.CommandText = "SELECT EnvelopeTrust FROM Scans";
+        if (imported == 1)
+            Assert.Equal("vax2-recipient-only", command.ExecuteScalar());
+        else
+            Assert.Null(command.ExecuteScalar());
     }
 
     private ScanResult CreateResult(string scanId, string os)

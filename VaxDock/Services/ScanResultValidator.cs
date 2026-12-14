@@ -221,12 +221,12 @@ internal static class ScanResultValidator
 
     private static void ValidateString(string? value, string name, int maximumLength, bool required)
     {
-        if (value == null || (required && string.IsNullOrWhiteSpace(value)))
+        if (required && string.IsNullOrWhiteSpace(value))
         {
             throw new InvalidDataException($"{name} is required.");
         }
 
-        if (value.Length > maximumLength)
+        if (value?.Length > maximumLength)
         {
             throw new InvalidDataException($"{name} exceeds {maximumLength} characters.");
         }

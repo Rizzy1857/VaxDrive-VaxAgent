@@ -9,10 +9,10 @@ public class AgentCli
 {
     public static Task<int> Main(string[] args)
     {
-        return Task.FromResult(Run(args, VaxDrive.VaxAgent.Program.Run));
+        return Task.FromResult(Run(args, VaxDrive.VaxAgent.Program.Run, arguments => VaxDrive.VaxAgent.Program.Run(arguments, useVax2: true)));
     }
 
-    internal static int Run(string[] args, Func<string[], int> scan)
+    internal static int Run(string[] args, Func<string[], int> scan, Func<string[], int>? scanVax2 = null)
     {
         if (args.Length == 0)
         {
@@ -26,6 +26,9 @@ public class AgentCli
             {
                 case "--scan":
                     return scan(args.Skip(1).ToArray());
+
+                case "--scan-vax2" when scanVax2 is not null:
+                    return scanVax2(args.Skip(1).ToArray());
 
                 case "--version":
                     var version = Assembly.GetExecutingAssembly().GetName().Version;
@@ -56,6 +59,7 @@ public class AgentCli
         Console.WriteLine("Usage: VaxAgent.exe --scan [drive-root]");
         Console.WriteLine("Commands:");
         Console.WriteLine("  --scan [root]  Run the local-only inventory scan and write a result");
+        Console.WriteLine("  --scan-vax2 [root]  Encrypt inventory for the enrolled Dock");
         Console.WriteLine("  --version      Show the agent version");
         Console.WriteLine("  --help         Show this help text");
     }

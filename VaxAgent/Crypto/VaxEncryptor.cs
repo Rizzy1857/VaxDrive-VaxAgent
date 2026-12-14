@@ -11,7 +11,6 @@ public static class VaxEncryptor
 
     public static byte[] Encrypt(byte[] plaintext, byte[] encKey, byte[] hmacKey)
     {
-#if NET8_0
         // 1. Generate nonce
         byte[] nonce = new byte[12];
         RandomNumberGenerator.Fill(nonce);
@@ -50,13 +49,6 @@ public static class VaxEncryptor
         ms.Write(hmac);
         
         return ms.ToArray();
-#elif NET35
-        // NET35 fallback using AES-CBC. 
-        // We use the encKey as the master password seed for the PBKDF2 derivation inside LegacyEncryptor.
-        return LegacyEncryptor.Encrypt(plaintext, encKey);
-#else
-        return plaintext;
-#endif
     }
     // Encrypts and HMAC-signs the scan result payload using AES-256-GCM.
     // Returns a byte array representing the complete .vax file structure.

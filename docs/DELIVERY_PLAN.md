@@ -54,6 +54,8 @@ M0 → M1 → M2 → M3 → M4 → M5 → M6 is the first complete local visit. 
 - [ ] Build a test-only temporary directory provider with synthetic users, two media IDs, signed test fixtures, fake clocks and controllable failures. Keep fake adapters, test roots and private keys out of shipped artifacts.
 - [ ] Capture current default versus pilot behavior in regression tests. Include legacy evidence, malformed files, unavailable scanner, two connected volumes and duplicate imports.
 
+**Local M0 evidence.** VaxDock builds with SDK 10.0.405 and has opened with a fresh database in default mode. A local harness against the built Dock assembly exercised insertion, repeat polling, same-letter volume replacement and reinsertion. Default mode dispatched three simulated imports and pilot mode dispatched zero. After package restore, the local xUnit suites passed with 38 Dock tests and 42 Agent tests. The run exposed stale .NET 8 guards in the Agent output path and an optional-field validation defect in Dock. Packaged artifact checks and Windows CI evidence remain open.
+
 **Exit evidence:** Windows CI report, packaged file inventory and repeatable tests showing simulated media cannot be selected in a release build. A real USB is unnecessary for M0–M8 software tests.
 
 ### M1 — Trust, protected storage and event contracts
@@ -65,6 +67,8 @@ M0 → M1 → M2 → M3 → M4 → M5 → M6 is the first complete local visit. 
 - [ ] Implement ADR-001 VAX2 recipient encryption and authenticated metadata. Bind visit, media, workstation, scan, definition digest and evidence digest to the appropriate signed records. Require protected collector identity for authenticated origin claims.
 - [ ] Protect database, journals, backups and temporary exports under site-approved Windows access and encryption controls. Test restoration on a replacement Dock. Preserve a restricted, explicitly low-trust VAX1 import route. Never silently upgrade historical trust.
 - [ ] Write audit and outbox records in the same transaction as state changes. Include event ID, actor or system, role, session, Dock, volume registration, visit, scan, UTC time, local sequence, outcome and reason. Exclude passwords, tokens, private keys and raw evidence. Anchor periodic signed checkpoints independently.
+
+**Local M1 evidence.** Both applications compile the VAX2 recipient-only codec. It uses RSA-OAEP-SHA256 and AES-256-GCM, with the fixed header and wrapped key authenticated as associated data. Dock tests cover public-key round-trip, canonical prefix, wrong recipient, truncation and tampering. The Windows recipient provider resolves public and private key handles through pinned certificates and administrator policy. Certificate fixtures cover expiry, retained read keys, missing private keys, ambiguous matches and unknown pins. The explicit Agent VAX2 scan option and screened Dock import use the recipient provider. Dock fixtures exercise import without a legacy token and reject conflicting authenticated schema metadata. Shared workstation receipt signing and verification now bind VAX2 result bytes to the issued visit, workstation key and expected sequence. Test keys verify this contract. Host provisioning, persistent checkpoints, live receipt publication and archive recovery remain open.
 
 **Exit evidence:** independent review of trust design, migration and restore drill, positive and negative fixtures for wrong recipient, tampering, replay, stale keys and unsupported schemas. Prove historical records remain readable and loss of a signing key cannot authorize a silent fallback.
 

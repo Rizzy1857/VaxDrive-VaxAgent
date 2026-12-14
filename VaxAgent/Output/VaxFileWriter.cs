@@ -2,10 +2,9 @@ using System;
 using System.IO;
 using System.Security;
 using System.Security.Cryptography;
-#if NET8_0
 using System.Text.Json;
-#endif
 using VaxDrive.Models;
+using VaxDrive.Shared.Evidence;
 using VaxDrive.VaxAgent.Crypto;
 
 namespace VaxDrive.VaxAgent.Output;
@@ -13,14 +12,20 @@ namespace VaxDrive.VaxAgent.Output;
 public sealed class VaxFileWriter
 {
     public void Write(ScanResult result, string resultsDirPath, byte[] encKey, byte[] hmacKey)
+        => WriteEncrypted(result, resultsDirPath, json => VaxEncryptor.Encrypt(json, encKey, hmacKey));
+
+    internal void WriteVax2(ScanResult result, string resultsDirPath, Vax2RecipientKey recipient, byte[] buildDigest)
+        => WriteEncrypted(result, resultsDirPath, json => Vax2Envelope.Encrypt(json, recipient.RecipientId,
+            recipient.Key, result.EvidenceSchemaVersion, buildDigest));
+
+    private static void WriteEncrypted(ScanResult result, string resultsDirPath, Func<byte[], byte[]> encrypt)
     {
-#if NET8_0
         byte[] json = JsonSerializer.SerializeToUtf8Bytes(result);
         byte[]? encrypted = null;
         string? temporaryPath = null;
         try
         {
-            encrypted = VaxEncryptor.Encrypt(json, encKey, hmacKey);
+            encrypted = encrypt(json);
 
             string folderName = result.Timestamp.ToString("yyyy-MM-dd");
             string filename = $"{result.Timestamp:yyyyMMddTHHmmssZ}_{result.DeviceFingerprint}_{result.ScanId}.vax";
@@ -58,9 +63,6 @@ public sealed class VaxFileWriter
                 catch (UnauthorizedAccessException) { }
             }
         }
-#else
-        // TODO: Net35 implementation requires alternative JSON serializer
-#endif
     }
     // Serializes the ScanResult to JSON, encrypts it, and writes the .vax file safely to the drive's /results directory.
     // Returns void. Throws SecurityException if path traversal is attempted.

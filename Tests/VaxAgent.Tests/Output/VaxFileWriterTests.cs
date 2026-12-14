@@ -27,7 +27,8 @@ public sealed class VaxFileWriterTests
             var writer = new VaxFileWriter();
             writer.Write(result, root, encryptionKey, hmacKey);
 
-            Assert.Single(Directory.GetFiles(root, "*.vax", SearchOption.AllDirectories));
+            string output = Assert.Single(Directory.GetFiles(root, "*.vax", SearchOption.AllDirectories));
+            Assert.Equal("VAX1", System.Text.Encoding.ASCII.GetString(File.ReadAllBytes(output), 0, 4));
             Assert.Empty(Directory.GetFiles(root, "*.tmp", SearchOption.AllDirectories));
             Assert.Throws<IOException>(() => writer.Write(result, root, encryptionKey, hmacKey));
             Assert.Empty(Directory.GetFiles(root, "*.tmp", SearchOption.AllDirectories));

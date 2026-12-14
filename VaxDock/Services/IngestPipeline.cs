@@ -8,6 +8,8 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using VaxDrive.VaxDock.Crypto;
+using VaxDrive.Shared.Evidence;
+using VaxDrive.VaxAgent.Crypto;
 using VaxDrive.VaxDock.Data;
 
 namespace VaxDrive.VaxDock.Services;
@@ -30,17 +32,23 @@ public sealed class IngestPipeline
 
     private readonly ScanRepository _scanRepo;
     private readonly QuarantineService _quarantine;
+    private readonly Func<Guid, Vax2RecipientKey> _resolveRecipient;
 
     public IngestPipeline(ScanRepository scanRepo, QuarantineService quarantine)
+        : this(scanRepo, quarantine, WindowsVax2Recipients.OpenDecryptionKey) { }
+
+    internal IngestPipeline(ScanRepository scanRepo, QuarantineService quarantine,
+        Func<Guid, Vax2RecipientKey> resolveRecipient)
     {
         _scanRepo = scanRepo;
         _quarantine = quarantine;
+        _resolveRecipient = resolveRecipient;
     }
 
     public async Task<IngestSummary> RunAsync(
         string drivePath,
-        byte[] hmacKey,
-        byte[] aesKey,
+        byte[]? hmacKey,
+        byte[]? aesKey,
         CancellationToken cancellationToken = default)
     {
         var summary = new IngestSummary();
@@ -73,15 +81,51 @@ public sealed class IngestPipeline
                         byte[] fileBytes = await ReadBoundedFileAsync(file, cancellationToken).ConfigureAwait(false);
                         string sourceHash = Convert.ToHexString(SHA256.HashData(fileBytes)).ToLowerInvariant();
 
-                        HmacVerifier.Verify(fileBytes, hmacKey);
-                        jsonBytes = VaxDecryptor.Decrypt(fileBytes, aesKey);
+                        int? envelopeSchema = null;
+                        if (Vax2Envelope.HasMagic(fileBytes))
+                        {
+                            using var recipient = _resolveRecipient(Vax2Envelope.ReadRecipientId(fileBytes));
+                            Vax2Evidence evidence = Vax2Envelope.Decrypt(fileBytes, recipient.RecipientId, recipient.Key);
+                            jsonBytes = evidence.Plaintext;
+                            envelopeSchema = evidence.SchemaVersion;
+                        }
+                        else if (hmacKey is not null && aesKey is not null)
+                        {
+                            HmacVerifier.Verify(fileBytes, hmacKey);
+                            jsonBytes = VaxDecryptor.Decrypt(fileBytes, aesKey);
+                        }
+                        else
+                        {
+                            byte[] token = HardwareTokenProvider.GetTokenBytes(drivePath, provisionIfMissing: false);
+                            try
+                            {
+                                byte[] legacyHmac = KeyDerivation.DeriveHmacKey(token);
+                                byte[] legacyAes = KeyDerivation.DeriveAesKey(token);
+                                try
+                                {
+                                    HmacVerifier.Verify(fileBytes, legacyHmac);
+                                    jsonBytes = VaxDecryptor.Decrypt(fileBytes, legacyAes);
+                                }
+                                finally
+                                {
+                                    CryptographicOperations.ZeroMemory(legacyHmac);
+                                    CryptographicOperations.ZeroMemory(legacyAes);
+                                }
+                            }
+                            finally { CryptographicOperations.ZeroMemory(token); }
+                        }
+
                         ValidatedScan validated = ScanResultValidator.DeserializeAndValidate(jsonBytes, DateTimeOffset.UtcNow);
+                        if (envelopeSchema is int schema && schema != validated.SchemaVersion)
+                            throw new InvalidDataException("VAX2 metadata and evidence schema disagree.");
+
+                        string trust = envelopeSchema.HasValue ? "vax2-recipient-only" : validated.EnvelopeTrust;
 
                         _scanRepo.Upsert(
                             validated.Result,
                             Encoding.UTF8.GetString(jsonBytes),
                             validated.SchemaVersion,
-                            validated.EnvelopeTrust,
+                            trust,
                             sourceHash,
                             Path.GetFileName(file));
 

@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <Compile Include="..\Models\**\*.cs" Link="Models\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="..\Shared\Evidence\**\*.cs" Link="Shared\Evidence\%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="..\Shared\Usb\**\*.cs" Link="Shared\Usb\%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="..\Shared\Definitions\**\*.cs" Link="Shared\Definitions\%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="..\VaxAgent\Crypto\HardwareTokenProvider.cs" Link="Crypto\Shared\HardwareTokenProvider.cs" />

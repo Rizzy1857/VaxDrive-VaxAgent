@@ -55,6 +55,18 @@ public class AgentCliTests
     }
 
     [Fact]
+    public void Run_ScanVax2_ForwardsRootWithoutInvokingLegacyScan()
+    {
+        int result = AgentCli.Run(new[] { "--scan-vax2", @"X:\VAXDRIVE" }, _ => 99, arguments =>
+        {
+            Assert.Equal(new[] { @"X:\VAXDRIVE" }, arguments);
+            return 7;
+        });
+
+        Assert.Equal(7, result);
+    }
+
+    [Fact]
     public void Run_Version_DoesNotInvokeScan()
     {
         bool invoked = false;

@@ -47,3 +47,13 @@ Provision policy in the 64-bit Windows registry through the site's administratio
 
 - Under `HKLM\SOFTWARE\Policies\VaxDrive\Definitions`, set the positive QWORD `MinimumSequence` and add a `Publishers` subkey. Each value in `Publishers` is a REG_SZ mapping the signed envelope's key ID to its approved ECDSA P-256 public key in PEM format. Advance the floor to retire older packs. Deploy trust policy independently of removable media.
 - Creating `HKLM\SOFTWARE\Policies\VaxDrive\UsbScanning` requires both Defender and managed ClamAV. Set REG_SZ values `ClamScanPath`, `ClamDatabasePath` and `ClamScanSha256`. Use administrator-controlled fixed-disk directories for binaries, dependencies and official signatures. Restart VaxDock after provisioning the policy and update the hash pin when upgrading the executable. Invalid settings or a hash mismatch block the USB operation.
+
+### VAX2 recipient certificate enrollment
+
+The recipient provider reads the 64-bit machine policy at `HKLM\SOFTWARE\Policies\VaxDrive\Evidence`. Set `CurrentRecipientId` to the recipient GUID in hyphenated form. In the `Recipients` subkey, create a REG_SZ value named for that GUID containing the certificate's 64-character SHA-256 digest. Provision the policy independently of removable media.
+
+Deploy the public certificate to Local Computer → Personal on approved Agent hosts. On the designated Dock, enroll the matching certificate with its private key and grant key use only to the intended Dock identity. Use RSA of at least 3072 bits. If the certificate declares key usage, include Key Encipherment.
+
+For rotation, enroll a new certificate under a new GUID before switching the current recipient. Retain approved prior pins and protected private keys on Dock for archive recovery. Test backup and recovery under the site's key custody policy before enabling VAX2 writes.
+
+After enrolling the certificates, use `VaxAgent.exe --scan-vax2 [drive-root]` for recipient-encrypted evidence. Missing key policy fails the scan request. Dock's screened import recognizes both envelope formats. It resolves VAX2 keys through machine policy and records recipient-only provenance. The existing `--scan` command writes legacy VAX1 evidence.

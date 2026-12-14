@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -26,6 +26,8 @@ internal sealed record UsbFile(string Name, long Length, string Sha256)
     }
 }
 
+internal sealed record SignedUsbRecord(byte[] Payload, byte[] Signature);
+
 internal static class SignedUsbRecords
 {
     private const int MaximumRecordBytes = 16 * 1024;
@@ -50,11 +52,56 @@ internal static class SignedUsbRecords
         return issue;
     }
 
+    // Callers supply the issue and checkpoint from the trusted visit workflow.
+    internal static SignedUsbRecord SignReceipt(UsbIssue issue, ReadOnlySpan<byte> confirmedIssuePayload,
+        Guid workstationId, Guid scanId, long sequence, string? previousReceiptDigest,
+        ReadOnlySpan<byte> encryptedResult, ECDsa workstationKey)
+    {
+        if (!VaxDrive.Shared.Evidence.Vax2Envelope.HasMagic(encryptedResult))
+            throw new InvalidDataException("A workstation receipt requires VAX2 evidence.");
+
+        string issueDigest = Convert.ToHexString(SHA256.HashData(confirmedIssuePayload));
+        var receipt = new UsbReceipt(1, workstationId, issue.VisitId, scanId, issueDigest,
+            sequence, previousReceiptDigest, new UsbFile($"{scanId:N}.vax", encryptedResult.Length,
+                Convert.ToHexString(SHA256.HashData(encryptedResult))));
+        ValidateReceipt(receipt, issue, issueDigest, workstationId, sequence, previousReceiptDigest);
+
+        if (workstationKey.KeySize != 256)
+            throw new CryptographicException("USB receipt signing requires a P-256 key.");
+
+        byte[] payload = JsonSerializer.SerializeToUtf8Bytes(receipt, JsonOptions);
+        byte[] signature = workstationKey.SignData(payload, HashAlgorithmName.SHA256,
+            DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+        return new SignedUsbRecord(payload, signature);
+    }
+
+    internal static UsbReceipt VerifyReceiptAndResult(ReadOnlySpan<byte> payload, ReadOnlySpan<byte> signature,
+        ECDsa trustedWorkstationKey, UsbIssue issue, string expectedIssueDigest, Guid expectedWorkstationId,
+        long expectedSequence, string? expectedPreviousReceiptDigest, ReadOnlySpan<byte> encryptedResult)
+    {
+        UsbReceipt receipt = VerifyReceipt(payload, signature, trustedWorkstationKey, issue,
+            expectedIssueDigest, expectedWorkstationId, expectedSequence, expectedPreviousReceiptDigest);
+        if (!VaxDrive.Shared.Evidence.Vax2Envelope.HasMagic(encryptedResult) ||
+            encryptedResult.Length != receipt.Result.Length ||
+            !CryptographicOperations.FixedTimeEquals(SHA256.HashData(encryptedResult),
+                Convert.FromHexString(receipt.Result.Sha256)))
+            throw new InvalidDataException("The encrypted result does not match its signed receipt.");
+
+        return receipt;
+    }
+
     public static UsbReceipt VerifyReceipt(ReadOnlySpan<byte> payload, ReadOnlySpan<byte> signature,
         ECDsa trustedWorkstationKey, UsbIssue issue, string expectedIssueDigest,
         Guid expectedWorkstationId, long expectedSequence, string? expectedPreviousReceiptDigest)
     {
         var receipt = Verify<UsbReceipt>(payload, signature, trustedWorkstationKey);
+        ValidateReceipt(receipt, issue, expectedIssueDigest, expectedWorkstationId, expectedSequence, expectedPreviousReceiptDigest);
+        return receipt;
+    }
+
+    private static void ValidateReceipt(UsbReceipt receipt, UsbIssue issue, string expectedIssueDigest,
+        Guid expectedWorkstationId, long expectedSequence, string? expectedPreviousReceiptDigest)
+    {
         if (receipt.Version != 1 || expectedWorkstationId == Guid.Empty ||
             receipt.WorkstationId != expectedWorkstationId || receipt.VisitId != issue.VisitId ||
             receipt.ScanId == Guid.Empty || !IsDigest(receipt.IssueDigest) ||
@@ -65,7 +112,6 @@ internal static class SignedUsbRecords
             throw new InvalidDataException("The USB receipt does not match the current visit checkpoint.");
 
         ValidateFile(receipt.Result, $"{receipt.ScanId:N}.vax");
-        return receipt;
     }
 
     private static T Verify<T>(ReadOnlySpan<byte> payload, ReadOnlySpan<byte> signature, ECDsa trustedKey)
