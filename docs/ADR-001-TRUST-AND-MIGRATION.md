@@ -17,7 +17,9 @@ Do not use one HMAC secret for publishing and verification. Do not accept a trus
 
 ## VAX2 evidence envelope
 
-VAX2 will use a versioned hybrid envelope:
+The opt-in VAX2 writer and Dock reader implement recipient encryption. Dock records `vax2-recipient-only` provenance. The production issuer signing and enforcement described below remain design work. See [certificate enrollment](SETUP.md#vax2-recipient-certificate-enrollment).
+
+The target hybrid envelope uses these steps:
 
 1. Generate a random 256-bit content-encryption key and 96-bit nonce per evidence file.
 2. Encrypt canonical evidence bytes with AES-256-GCM.
@@ -37,7 +39,7 @@ Connected NVD retrieval produces untrusted source material. A reviewed mapping p
 
 ## VAX1 migration
 
-VAX1 remains readable only through a bounded legacy reader. The reader verifies its existing HMAC before decrypting but assigns `legacy-self-keyed-vax1` trust because the key is supplied by the same media. It enforces file/tree/time/schema limits, records the source content hash and never self-enrolls that media or issuer.
+Dock reads VAX1 through a bounded legacy reader. The default Agent `--scan` still writes VAX1 during the migration. The reader verifies its existing HMAC before decrypting but assigns `legacy-self-keyed-vax1` trust because the key is supplied by the same media. It enforces file/tree/time/schema limits, records the source content hash and never self-enrolls that media or issuer.
 
 Historical VAX1 evidence remains immutable and visibly low-trust. Import does not convert it to VAX2 or relabel it. Reassessment may use it with an analyst warning, but it cannot establish issuer provenance. VAX1 writing ends when VAX2 fixtures and key recovery pass qualification. VAX1 reading can be retired only after the retention/migration owner approves it.
 

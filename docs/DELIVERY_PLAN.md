@@ -1,6 +1,6 @@
 # VaxDrive delivery plan
 
-14 December 2026 · Source baseline `777e08e` · Proposed work, no field approval
+14 December 2026 · Source baseline `5a04678` · Proposed work, no field approval
 
 **First deliverable:** demonstrate one employee checking out a simulated USB, returning it offline, authenticating again and retrieving a verified assessment. Repeat with a failed import and prove that the original evidence survives. Use synthetic data and test keys only.
 
@@ -16,7 +16,7 @@ This plan covers the feature inventory discussed on 14 December. The [engineerin
 | D01–D19 · Malware | Defender, optional managed ClamAV, media change checks | Health, freshness, incident handling, host controls | M3, M9 |
 | E01–E21 · Integrity | Unsigned engineering manifest and shared signed record verifiers | Production signing, staging, field checks, receipts and replay protection | M1, M5, M6 |
 | F01–F27 · Agent | Nine local checks, deadline, module outcomes and atomic output | Trusted launch, visit checks, assessment quality and runtime qualification | M6, M7, M9 |
-| G01–G20 · Cryptography | VAX1 uses AES-GCM and HMAC with readable media token | VAX2, enrollment, protected storage, recovery and rotation | M1, M4 |
+| G01–G20 · Cryptography | Default VAX1 uses a readable media token. Opt-in VAX2 and dual-format import are wired | Qualify enrollment, recovery and rotation. Protect Dock storage and enforce evidence origin | M1, M4 |
 | H01–H19 · Intelligence | NVD candidates, signed definition validation and machine policy | Review, publication, sequence persistence and reassessment | M5, M7 |
 | I01–I23 · Evidence | SQLite, bounded import, findings, review, CSV and print | Protected archives, retention, authorization and comparisons | M4, M7 |
 | J01–J26 · Custody | Visit fields in shared records only | Issue, transfer, return, duration, overdue and loss | M3–M6 |

@@ -1,29 +1,34 @@
 # Architecture: observed implementation and proposed boundary
 
-Updated 2026-10-05. Findings refer to [SECURITY_AUDIT](SECURITY_AUDIT.md). Target components below remain design requirements unless the current-status text says otherwise.
+Updated 2026-12-14. Findings refer to [SECURITY_AUDIT](SECURITY_AUDIT.md). Target components below remain design requirements unless the current-status text says otherwise.
 
 ## Current compiled paths
 
 ```text
 launcher.bat (operator-run) -> AgentCli
   --help/--version -> output only, with no scanner bootstrap
-  --scan [root] -> Program -> shared bounded publisher-signature DefinitionLoader
+  --scan / --scan-vax2 [root] -> Program -> shared bounded publisher-signature DefinitionLoader
                 -> sequential isolated local checks under one overall deadline
                 -> schema-v2 evidence with retained inventory/module outcomes
-                -> boot/device.token -> HKDF -> AES-GCM + HMAC -> atomic .vax
+                -> --scan: media token -> HKDF -> AES-GCM + HMAC -> atomic VAX1
+                -> --scan-vax2: enrolled recipient -> RSA-OAEP-SHA256 + AES-GCM -> atomic VAX2
 
 VaxDock startup -> plaintext SQLite + drive-label polling
-  -> drive-provided token -> bounded result traversal/read
-  -> HMAC verification -> decryption -> strict bounded schema validation -> transaction
+  -> normal mode: malware screening -> bounded result traversal/read
+  -> VAX1: media token, HMAC verification, decryption
+  -> VAX2: enrolled recipient private key, authenticated decryption
+  -> strict bounded schema validation -> transaction
   -> WPF review/status edits -> CSV/print exports
 
 Dashboard -> NvdSyncService -> keyword/individual CVE retrieval
           -> untrusted candidate JSON for review; no direct publication
 ```
 
-The portable collector project now excludes network discovery, daemon/bootstrap, self-update, alert/report helpers, memory scanning, hardware-vendor stubs and Dock/NVD data code from compilation. Their source remains temporarily for deliberate removal or extraction and does not qualify those capabilities. Related placeholder tests are excluded from the collector qualification suite. The actual wire format remains `VAX1 | nonce(12) | tag(16) | ciphertext length(4, big endian) | ciphertext | HMAC(32)`; HMAC covers nonce, ciphertext and tag. Do not alter this silently when changing keys or schemas.
+The portable collector project now excludes network discovery, daemon/bootstrap, self-update, alert/report helpers, memory scanning, hardware-vendor stubs and Dock/NVD data code from compilation. Their source remains temporarily for deliberate removal or extraction and does not qualify those capabilities. Related placeholder tests are excluded from the collector qualification suite. The legacy wire format remains `VAX1 | nonce(12) | tag(16) | ciphertext length(4, big endian) | ciphertext | HMAC(32)`; HMAC covers nonce, ciphertext and tag. Do not alter this silently when changing keys or schemas.
 
-The baseline still uses the readable `boot/device.token` VAX1 trust path and is not approved for field use. Definition loading now fails closed unless a detached signature chains to the built-in publisher trust store, but that store is deliberately empty until key provisioning is designed and reviewed. Separate unsigned collector and Dock engineering bundles make this status explicit; VAX2 recipient and issuer trust remains required before release signing is meaningful.
+The default writer uses VAX1. The VAX2 path authenticates the envelope header and wrapped key and imports evidence as `vax2-recipient-only`. Windows machine policy pins recipient certificates and configures definition publisher keys and the minimum accepted definition sequence. See [setup](SETUP.md#vax2-recipient-certificate-enrollment).
+
+With the USB pilot enabled, Dock suppresses automatic import and Update USB checks registration and screens the media. Signed issuance, field receipt enforcement, protected Dock storage and field qualification remain open.
 
 ## Target architecture
 

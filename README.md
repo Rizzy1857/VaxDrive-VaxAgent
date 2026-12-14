@@ -12,7 +12,7 @@ Help an analyst answer: **What is installed, what changed, which exposures are s
 - **VaxDock:** Windows WPF application for importing results, reviewing findings, and exporting reports.
 - **VaxDrive:** the removable-media workflow, not a hardware security boundary by itself.
 
-The current projects target `net10.0-windows`. Legacy XP/Windows 7 support is not implemented by the project configuration. The baseline collector build excludes the active PLC/network surface, daemon/update paths and other unfinished enterprise scaffolding. Packaged zero-egress behavior still requires Windows packet-capture verification. Result keys currently come from a readable file on the drive; the hardware-backed trust design remains unfinished.
+The current projects target `net10.0-windows`. Legacy XP/Windows 7 support is not implemented by the project configuration. The baseline collector build excludes the active PLC/network surface, daemon/update paths and other unfinished enterprise scaffolding. Packaged zero-egress behavior still requires Windows packet-capture verification. The default `--scan` still uses the readable media token for VAX1. The opt-in `--scan-vax2 [drive-root]` path encrypts results for an enrolled Dock recipient without using that token. The normal screened Dock import accepts both formats. See [VAX2 certificate enrollment](docs/SETUP.md#vax2-recipient-certificate-enrollment).
 
 ## Read in this order
 
@@ -29,7 +29,7 @@ The current projects target `net10.0-windows`. Legacy XP/Windows 7 support is no
 
 ## Current limitations
 
-The compiled baseline includes host inventory checks, AES-GCM/HMAC result handling, SQLite import, WPF triage, and NVD retrieval in Dock. However, inventories are only partially serialized; definitions are not authenticated on load; NVD rules use fabricated applicability ranges; and missing checks can appear successful. Deferred enterprise source remains in the repository but is excluded from the collector artifact.
+The compiled baseline includes host inventory checks, AES-GCM/HMAC result handling, SQLite import, WPF triage, and NVD retrieval in Dock. Schema v2 retains installed software, services, scheduled tasks and explicit module outcomes. Assessment depends on validated publisher-signed definitions, and Dock saves NVD downloads as candidates for review. VAX2 records recipient-only provenance. Workstation-origin verification, protected Dock storage and the full USB custody workflow remain open. Deferred enterprise source remains in the repository but is excluded from the collector artifact.
 
 A valid cryptographic tag proves possession of a key, not that a compromised host reported truthful evidence. Read-only queries can still burden a fragile endpoint. No clean bill of health, firmware integrity guarantee, or malware-free claim should be inferred from a scan.
 
