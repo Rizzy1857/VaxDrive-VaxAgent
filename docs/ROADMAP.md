@@ -2,6 +2,8 @@
 
 Updated 2026-12-14. Start with the [GPT-6.2 Sol (specialized) handoff](#gpt-62-sol-specialized-handoff). The registered USB pilot is in development. Field qualification is open. Use [audit IDs](SECURITY_AUDIT.md) to trace changes and [product scope](PRODUCT_DIRECTION.md) to resolve scope questions.
 
+Use the [product delivery plan](DELIVERY_PLAN.md) for feature coverage, milestones M0–M9, acceptance tests and recovery. The numbered engineering packages below remain the technical dependencies.
+
 ## Current implementation status
 
 Work packages 0, 1, the first part of 2 and a source-level slice of 3 are in progress. The SDK policy, Windows target names, CI commands and engineering bundle layout are aligned. Packaging now fails on missing executables, does not manufacture native placeholders or ingest `.env`, and labels manifests unsigned. The collector CLI has only help, version and local scan commands; it forwards the root and scan exit code without constructing daemon/hardware bootstrap. Active network, daemon/update, memory-scan, alert/report, hardware-vendor stub and agent-side Dock/NVD surfaces are excluded from the collector build. Service installation is retired and fails closed. USB preparation is non-destructive: it verifies an engineering manifest, requires Windows to report removable media, and copies into a new versioned directory.

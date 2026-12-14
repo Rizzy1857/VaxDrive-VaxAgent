@@ -16,6 +16,8 @@ The current projects target `net10.0-windows`. Legacy XP/Windows 7 support is no
 
 ## Read in this order
 
+[Product delivery plan](docs/DELIVERY_PLAN.md) covers users, USB custody, offline assessment, cloud synchronization and release tests.
+
 1. [Product scope and success criteria](docs/PRODUCT_DIRECTION.md)
 2. [Security audit and entry-point inventory](docs/SECURITY_AUDIT.md)
 3. [Current and target architecture](docs/ARCHITECTURE.md)
