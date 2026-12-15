@@ -1,51 +1,56 @@
-﻿<Window x:Class="VaxDrive.VaxDock.Views.UsbRegistryWindow"
+<Window x:Class="VaxDrive.VaxDock.Views.UsbRegistryWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:VaxDrive.VaxDock.Views"
+        Foreground="{StaticResource TextLightBrush}"
         Title="USB registrations" Width="1040" Height="680" MinHeight="540" WindowStartupLocation="CenterOwner">
-    <DockPanel Margin="16">
-        <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
-            <TextBlock Text="Asset label for the connected drive"/>
-            <DockPanel Margin="0,4,0,8">
-                <Button DockPanel.Dock="Right" Content="Enroll connected USB" Click="Enroll_Click" Padding="8,3"/>
-                <TextBox x:Name="AssetLabel" MaxLength="100"/>
-            </DockPanel>
-            <TextBlock Text="Reason for marking the selected drive lost or revoked"/>
-            <DockPanel Margin="0,4,0,8">
-                <Button DockPanel.Dock="Right" Content="Revoke" Click="Retire_Click" Tag="Revoked" Padding="8,3"/>
-                <Button DockPanel.Dock="Right" Content="Mark lost" Click="Retire_Click" Tag="Lost" Padding="8,3"/>
-                <TextBox x:Name="Reason" MaxLength="500"/>
-            </DockPanel>
-            <TextBlock x:Name="StatusText" TextWrapping="Wrap"/>
-            <Button Content="Provision selected USB certificate" Click="Provision_Click" HorizontalAlignment="Left" Padding="8,3" Margin="0,8,0,0"/>
-        </StackPanel>
-        <GroupBox DockPanel.Dock="Bottom" Header="Latest 50 visits for the selected USB" Height="190" Margin="0,12,0,0">
-            <DataGrid x:Name="Visits" AutoGenerateColumns="False" IsReadOnly="True">
+    <Grid>
+        <local:DitherBackground IsHitTestVisible="False" />
+        <DockPanel Margin="16">
+            <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+                <TextBlock Text="Asset label for the connected drive"/>
+                <DockPanel Margin="0,4,0,8">
+                    <Button DockPanel.Dock="Right" Content="Enroll connected USB" Click="Enroll_Click" Padding="8,3"/>
+                    <TextBox x:Name="AssetLabel" MaxLength="100"/>
+                </DockPanel>
+                <TextBlock Text="Reason for marking the selected drive lost or revoked"/>
+                <DockPanel Margin="0,4,0,8">
+                    <Button DockPanel.Dock="Right" Content="Revoke" Click="Retire_Click" Tag="Revoked" Padding="8,3"/>
+                    <Button DockPanel.Dock="Right" Content="Mark lost" Click="Retire_Click" Tag="Lost" Padding="8,3"/>
+                    <TextBox x:Name="Reason" MaxLength="500"/>
+                </DockPanel>
+                <TextBlock x:Name="StatusText" TextWrapping="Wrap"/>
+                <Button Content="Provision selected USB certificate" Click="Provision_Click" HorizontalAlignment="Left" Padding="8,3" Margin="0,8,0,0"/>
+            </StackPanel>
+            <GroupBox DockPanel.Dock="Bottom" Header="Latest 50 visits for the selected USB" Height="190" Margin="0,12,0,0">
+                <DataGrid x:Name="Visits" AutoGenerateColumns="False" IsReadOnly="True">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Visit ID" Binding="{Binding VisitId}"/>
+                        <DataGridTextColumn Header="Status" Binding="{Binding Status}"/>
+                        <DataGridTextColumn Header="Issue sequence" Binding="{Binding IssueSequence}"/>
+                        <DataGridTextColumn Header="Reserved by" Binding="{Binding ReservedBy, TargetNullValue=Unknown}"/>
+                        <DataGridTextColumn Header="Issued UTC" Binding="{Binding IssuedAtUtc, TargetNullValue=Unknown}"/>
+                        <DataGridTextColumn Header="Expires UTC" Binding="{Binding ExpiresAtUtc, TargetNullValue=Unknown}"/>
+                        <DataGridTextColumn Header="Verified" Binding="{Binding Verified}"/>
+                        <DataGridTextColumn Header="Removed from USB" Binding="{Binding Retired}"/>
+                        <DataGridTextColumn Header="Latest result archived by" Binding="{Binding LatestArchivedBy}"/>
+                        <DataGridTextColumn Header="Closed by" Binding="{Binding ClosedBy}"/>
+                        <DataGridTextColumn Header="Closure time" Binding="{Binding ClosedAt}"/>
+                        <DataGridTextColumn Header="Workstation ID" Binding="{Binding WorkstationId}"/>
+                        <DataGridTextColumn Header="Issuer key SHA-256" Binding="{Binding IssuerKeyDigest, TargetNullValue=Unknown}"/>
+                        <DataGridTextColumn Header="Issue SHA-256" Binding="{Binding IssueDigest, TargetNullValue=Unknown}"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </GroupBox>
+            <DataGrid x:Name="Registrations" SelectionChanged="RegistrationChanged" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single">
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="Visit ID" Binding="{Binding VisitId}"/>
+                    <DataGridTextColumn Header="Asset label" Binding="{Binding Label}"/>
+                    <DataGridTextColumn Header="Media ID" Binding="{Binding Id}"/>
+                    <DataGridTextColumn Header="Enrolled UTC" Binding="{Binding EnrolledAt}"/>
                     <DataGridTextColumn Header="Status" Binding="{Binding Status}"/>
-                    <DataGridTextColumn Header="Issue sequence" Binding="{Binding IssueSequence}"/>
-                    <DataGridTextColumn Header="Reserved by" Binding="{Binding ReservedBy, TargetNullValue=Unknown}"/>
-                    <DataGridTextColumn Header="Issued UTC" Binding="{Binding IssuedAtUtc, TargetNullValue=Unknown}"/>
-                    <DataGridTextColumn Header="Expires UTC" Binding="{Binding ExpiresAtUtc, TargetNullValue=Unknown}"/>
-                    <DataGridTextColumn Header="Verified" Binding="{Binding Verified}"/>
-                    <DataGridTextColumn Header="Removed from USB" Binding="{Binding Retired}"/>
-                    <DataGridTextColumn Header="Latest result archived by" Binding="{Binding LatestArchivedBy}"/>
-                    <DataGridTextColumn Header="Closed by" Binding="{Binding ClosedBy}"/>
-                    <DataGridTextColumn Header="Closure time" Binding="{Binding ClosedAt}"/>
-                    <DataGridTextColumn Header="Workstation ID" Binding="{Binding WorkstationId}"/>
-                    <DataGridTextColumn Header="Issuer key SHA-256" Binding="{Binding IssuerKeyDigest, TargetNullValue=Unknown}"/>
-                    <DataGridTextColumn Header="Issue SHA-256" Binding="{Binding IssueDigest, TargetNullValue=Unknown}"/>
+                    <DataGridTextColumn Header="Reason" Binding="{Binding Reason}" Width="*"/>
                 </DataGrid.Columns>
             </DataGrid>
-        </GroupBox>
-        <DataGrid x:Name="Registrations" SelectionChanged="RegistrationChanged" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single">
-            <DataGrid.Columns>
-                <DataGridTextColumn Header="Asset label" Binding="{Binding Label}"/>
-                <DataGridTextColumn Header="Media ID" Binding="{Binding Id}"/>
-                <DataGridTextColumn Header="Enrolled UTC" Binding="{Binding EnrolledAt}"/>
-                <DataGridTextColumn Header="Status" Binding="{Binding Status}"/>
-                <DataGridTextColumn Header="Reason" Binding="{Binding Reason}" Width="*"/>
-            </DataGrid.Columns>
-        </DataGrid>
-    </DockPanel>
+        </DockPanel>
+    </Grid>
 </Window>

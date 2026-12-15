@@ -1,0 +1,28 @@
+<Window x:Class="VaxDrive.VaxDock.Views.InstallDefinitionsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:VaxDrive.VaxDock.Views"
+        Title="Install Definitions" Width="560" SizeToContent="Height"
+        ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
+        Background="{StaticResource BgDarkBrush}" Foreground="{StaticResource TextLightBrush}">
+    <Grid>
+        <local:DitherBackground IsHitTestVisible="False"/>
+        <Border Margin="24" Padding="22" Background="#ED171320"
+                BorderBrush="#66574972" BorderThickness="1" CornerRadius="12">
+            <ScrollViewer MaxHeight="520" VerticalScrollBarVisibility="Auto"><StackPanel>
+                <TextBlock Text="Install Definitions" Style="{StaticResource HeadingStyle}"/>
+                <TextBlock Text="Choose the definitions JSON file and keep its .sig.json companion in the same folder."
+                           TextWrapping="Wrap" Margin="0,8,0,12"/>
+                <Button Content="Open signed pack…" Click="OpenPack_Click" MinHeight="36"/>
+                <TextBlock Text="Publisher actions" Style="{StaticResource SubHeadingStyle}" Margin="0,16,0,4"/>
+                <TextBlock x:Name="SigningAccessText" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                <Button Content="Manually sign current definitions" Click="ReviewPack_Click"
+                        MinHeight="36" Margin="0,0,0,8"/>
+                <Button Content="Export encrypted definitions…" Click="ExportPack_Click" MinHeight="36"/>
+                <TextBlock x:Name="StatusText" TextWrapping="Wrap" Margin="0,12,0,0"
+                           AutomationProperties.LiveSetting="Polite"/>
+                <Button Content="Close" IsCancel="True" HorizontalAlignment="Right" Margin="0,12,0,0"/>
+            </StackPanel></ScrollViewer>
+        </Border>
+    </Grid>
+</Window>

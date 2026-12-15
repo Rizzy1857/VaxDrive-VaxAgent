@@ -3,13 +3,13 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Application.Resources>
         <!-- Sleek Dark Blue Theme Colors -->
-        <SolidColorBrush x:Key="BgDarkBrush" Color="#0B132B"/>
-        <SolidColorBrush x:Key="BgLighterBrush" Color="#1C2541"/>
-        <SolidColorBrush x:Key="AccentCyanBrush" Color="#5BC0BE"/>
-        <SolidColorBrush x:Key="AccentHoverBrush" Color="#3A506B"/>
+        <SolidColorBrush x:Key="BgDarkBrush" Color="#120F19"/>
+        <SolidColorBrush x:Key="BgLighterBrush" Color="#241F31"/>
+        <SolidColorBrush x:Key="AccentCyanBrush" Color="#7EE2D6"/>
+        <SolidColorBrush x:Key="AccentHoverBrush" Color="#49405E"/>
         <SolidColorBrush x:Key="TextLightBrush" Color="#FFFFFF"/>
-        <SolidColorBrush x:Key="TextMutedBrush" Color="#A9A9A9"/>
-        <SolidColorBrush x:Key="BorderBrush" Color="#3A506B"/>
+        <SolidColorBrush x:Key="TextMutedBrush" Color="#C5BED4"/>
+        <SolidColorBrush x:Key="BorderBrush" Color="#49405E"/>
 
         <!-- Typography -->
         <Style x:Key="HeadingStyle" TargetType="TextBlock">
@@ -36,80 +36,46 @@
             <Setter Property="Foreground" Value="{StaticResource TextLightBrush}"/>
         </Style>
 
-        <!-- Global Button Style (Glowing Gradient Border) -->
         <Style TargetType="Button">
-            <Setter Property="Background" Value="#120F17"/>
+            <Setter Property="Background" Value="#332C45"/>
             <Setter Property="Foreground" Value="{StaticResource TextLightBrush}"/>
+            <Setter Property="BorderBrush" Value="#605475"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="BorderBrush" Value="#26FFFFFF"/>
-            <Setter Property="Padding" Value="20,10"/>
-            <Setter Property="Margin" Value="5"/>
+            <Setter Property="Padding" Value="12,6"/>
+            <Setter Property="Margin" Value="3"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Grid>
-                            <!-- Ambient shadow for depth -->
-                            <Border CornerRadius="28" Background="{TemplateBinding Background}" Opacity="0.5">
-                                <Border.Effect>
-                                    <DropShadowEffect Color="Black" BlurRadius="10" ShadowDepth="4" Opacity="0.5"/>
-                                </Border.Effect>
-                            </Border>
-
-                            <!-- Outer Edge Light (Glow) -->
-                            <Border x:Name="OuterGlow" CornerRadius="28" Background="White" Opacity="0">
-                                <Border.Effect>
-                                    <DropShadowEffect Color="#0072FF" BlurRadius="25" ShadowDepth="0" Opacity="1.0"/>
-                                </Border.Effect>
-                            </Border>
-
-                            <!-- Base Card -->
-                            <Border x:Name="BaseCard" CornerRadius="28" BorderThickness="{TemplateBinding BorderThickness}" BorderBrush="{TemplateBinding BorderBrush}" Background="{TemplateBinding Background}"/>
-
-                            <!-- Mesh Gradient Border (Drawn strictly on top as a border stroke) -->
-                            <Border x:Name="MeshBorder" CornerRadius="28" BorderThickness="2" Background="Transparent" Opacity="0" IsHitTestVisible="False">
-                                <Border.BorderBrush>
-                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                        <!-- Dark Blue & Cyan Gradient -->
-                                        <GradientStop Color="#00C6FF" Offset="0.0"/>
-                                        <GradientStop Color="#0072FF" Offset="0.5"/>
-                                        <GradientStop Color="#002244" Offset="1.0"/>
-                                    </LinearGradientBrush>
-                                </Border.BorderBrush>
-                            </Border>
-
-                            <!-- Pressed Overlay -->
-                            <Border x:Name="PressedOverlay" CornerRadius="28" Background="Black" Opacity="0" IsHitTestVisible="False"/>
-
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
-                        </Grid>
+                        <Border x:Name="Surface" CornerRadius="7" Background="{TemplateBinding Background}"
+                                BorderThickness="{TemplateBinding BorderThickness}" BorderBrush="{TemplateBinding BorderBrush}"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+                        </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Trigger.EnterActions>
-                                    <BeginStoryboard>
-                                        <Storyboard>
-                                            <DoubleAnimation Storyboard.TargetName="OuterGlow" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.25"/>
-                                            <DoubleAnimation Storyboard.TargetName="MeshBorder" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.25"/>
-                                        </Storyboard>
-                                    </BeginStoryboard>
-                                </Trigger.EnterActions>
-                                <Trigger.ExitActions>
-                                    <BeginStoryboard>
-                                        <Storyboard>
-                                            <DoubleAnimation Storyboard.TargetName="OuterGlow" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.75"/>
-                                            <DoubleAnimation Storyboard.TargetName="MeshBorder" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.75"/>
-                                        </Storyboard>
-                                    </BeginStoryboard>
-                                </Trigger.ExitActions>
+                                <Setter TargetName="Surface" Property="Background" Value="#49405E"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Surface" Property="BorderBrush" Value="{StaticResource AccentCyanBrush}"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="PressedOverlay" Property="Opacity" Value="0.3"/>
+                                <Setter TargetName="Surface" Property="Background" Value="#211B30"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Surface" Property="Opacity" Value="0.55"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+        </Style>
+
+        <Style TargetType="GroupBox">
+            <Setter Property="Foreground" Value="{StaticResource TextLightBrush}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}"/>
+            <Setter Property="Padding" Value="6"/>
         </Style>
 
         <!-- Global TextBox / PasswordBox Style -->

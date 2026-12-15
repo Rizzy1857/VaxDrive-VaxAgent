@@ -10,7 +10,19 @@ namespace VaxDrive.VaxDock.Services;
 
 public class NvdSyncService
 {
-    private readonly HttpClient _client = new HttpClient();
+    private readonly HttpClient _client;
+    private readonly string appDataDir;
+    private readonly Func<int, Task> delay;
+
+    public NvdSyncService() : this(new HttpClient(),
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VaxDock", "definitions"), Task.Delay) { }
+
+    internal NvdSyncService(HttpClient client, string directory, Func<int, Task> wait)
+    {
+        _client = client;
+        appDataDir = directory;
+        delay = wait;
+    }
 
     public async Task SyncDefinitionsAsync(string apiKey, IProgress<string>? progress = null)
     {
@@ -59,6 +71,32 @@ public class NvdSyncService
             queries.Add(("cve", cve));
         }
 
+
+        Directory.CreateDirectory(appDataDir);
+        using var syncLock = new FileStream(Path.Combine(appDataDir, ".sync.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+        var end = DateTimeOffset.UtcNow;
+        var start = end.AddDays(-90);
+        var previous = new DirectoryInfo(appDataDir).EnumerateFiles("candidate_*.json")
+            .OrderByDescending(file => file.LastWriteTimeUtc).FirstOrDefault();
+        var records = new Dictionary<string, SoftwareCveRule>();
+        if (previous != null)
+        {
+            var bytes = VaxDrive.Shared.Definitions.TrustedDefinitionPackLoader.ReadBounded(previous.FullName,
+                VaxDrive.Shared.Definitions.TrustedDefinitionPackLoader.MaximumPackBytes);
+            var prior = JsonSerializer.Deserialize<DefinitionPack>(bytes);
+            if (prior?.SoftwareCveRules is { } priorRules)
+            {
+                foreach (var rule in priorRules)
+                    if (rule?.Match?.Type == "unreviewed" && !string.IsNullOrEmpty(rule.Id))
+                        records[rule.Id] = rule;
+                if (prior.PackVersion.StartsWith("incremental-") && DateTimeOffset.TryParse(prior.Generated, out var last) &&
+                    last > start && last <= end)
+                    start = last.AddMinutes(-10);
+            }
+        }
+        pack.Generated = end.ToString("O");
+        pack.PackVersion = $"incremental-{end:yyyyMMddHHmmss}";
+        string window = $"lastModStartDate={start.UtcDateTime:yyyy-MM-ddTHH:mm:ss.fff}Z&lastModEndDate={end.UtcDateTime:yyyy-MM-ddTHH:mm:ss.fff}Z";
         var errors = new List<string>();
 
         foreach (var query in queries)
@@ -66,6 +104,7 @@ public class NvdSyncService
             progress?.Report($"Querying NVD for {(query.Type == "keyword" ? "keyword" : "CVE")}: {query.Value}...");
             int maxRetries = 5;
             int currentRetry = 0;
+            int offset = 0;
             bool success = false;
 
             while (!success && currentRetry < maxRetries)
@@ -74,10 +113,10 @@ public class NvdSyncService
                 {
                     string encodedValue = Uri.EscapeDataString(query.Value);
                     string url = query.Type == "keyword" 
-                        ? $"https://services.nvd.nist.gov/rest/json/cves/2.0?resultsPerPage=100&keywordSearch={encodedValue}"
+                        ? $"https://services.nvd.nist.gov/rest/json/cves/2.0?resultsPerPage=200&startIndex={offset}&{window}&keywordSearch={encodedValue}"
                         : $"https://services.nvd.nist.gov/rest/json/cves/2.0?cveId={encodedValue}";
 
-                    var response = await _client.GetAsync(url);
+                    using var response = await _client.GetAsync(url);
                     
                     if (response.StatusCode == System.Net.HttpStatusCode.ServiceUnavailable ||
                         response.StatusCode == System.Net.HttpStatusCode.TooManyRequests)
@@ -96,38 +135,49 @@ public class NvdSyncService
                         var cve = vuln.GetProperty("cve");
                         string id = cve.GetProperty("id").GetString() ?? "UNKNOWN";
                         
-                        string severity = "Medium";
-                        if (cve.TryGetProperty("metrics", out var metrics) && metrics.TryGetProperty("cvssMetricV31", out var v31Array) && v31Array.GetArrayLength() > 0)
+                        string severity = "Unknown";
+                        if (cve.TryGetProperty("metrics", out var metrics) && metrics.ValueKind == JsonValueKind.Object && metrics.TryGetProperty("cvssMetricV31", out var v31Array) && v31Array.GetArrayLength() > 0)
                         {
                             severity = v31Array[0].GetProperty("cvssData").GetProperty("baseSeverity").GetString() ?? "Medium";
                         }
-                        else if (metrics.TryGetProperty("cvssMetricV2", out var v2Array) && v2Array.GetArrayLength() > 0)
+                        else if (metrics.ValueKind == JsonValueKind.Object && metrics.TryGetProperty("cvssMetricV2", out var v2Array) && v2Array.GetArrayLength() > 0)
                         {
                             severity = v2Array[0].GetProperty("baseSeverity").GetString() ?? "Medium";
                         }
 
-                        if (pack.SoftwareCveRules.Exists(r => r.Id == id)) continue;
+                        if (id == "UNKNOWN") continue;
+                        if (cve.TryGetProperty("vulnStatus", out var status) && status.GetString() == "Rejected")
+                        {
+                            records.Remove(id);
+                            continue;
+                        }
 
-                        pack.SoftwareCveRules.Add(new SoftwareCveRule
+                        var options = NvdReviewSuggestions.Options(cve)
+                            .DistinctBy(option => (option.SoftwareName, option.MinVersion, option.MaxVersion)).ToArray();
+                        var advisories = NvdReviewSuggestions.References(cve, true);
+                        records[id] = new SoftwareCveRule
                         {
                             Id = id,
                             Severity = severity,
                             Component = query.Value,
                             Status = "NeedsApplicabilityReview",
                             RemediationId = $"REM-{id}",
-                            Match = new RuleMatch { Type = "unreviewed" }
-                        });
-
-                        pack.RemediationCards.Add(new RemediationCard
-                        {
-                            Id = $"REM-{id}",
-                            Title = $"Remediate {id}",
-                            Status = "VendorAdvisory"
-                        });
+                            AdvisoryUrl = advisories.Length == 1 ? advisories[0] : null,
+                            CandidateSources = advisories.Concat(NvdReviewSuggestions.References(cve, false)).Distinct().ToArray(),
+                            CandidateOptions = options.Length > 1 ? options : null,
+                            Match = options.Length == 1 ? options[0] : new RuleMatch { Type = "unreviewed" }
+                        };
                     }
-                    
-                    success = true;
-                    await Task.Delay(2000); // 2 second delay to respect API limits
+
+                    int count = vulnerabilities.GetArrayLength();
+                    int total = doc.RootElement.GetProperty("totalResults").GetInt32();
+                    if (count == 0 && offset < total)
+                        throw new JsonException("NVD returned an incomplete page.");
+                    offset += count;
+                    success = offset >= total || query.Type == "cve";
+                    currentRetry = 0;
+                    progress?.Report($"{query.Value} · {offset} of {total} records");
+                    await delay(string.IsNullOrWhiteSpace(apiKey) ? 6500 : 1000);
                 }
                 catch (Exception ex) when (ex is HttpRequestException || ex is JsonException || ex is TaskCanceledException)
                 {
@@ -139,34 +189,33 @@ public class NvdSyncService
                     else
                     {
                         int delayMs = (int)Math.Pow(2, currentRetry) * 1000 + new Random().Next(0, 1000);
-                        await Task.Delay(delayMs);
+                        await delay(delayMs);
                     }
                 }
             }
         }
 
-        if (pack.SoftwareCveRules.Count == 0)
-        {
-            // If we collected errors, throw them so the UI can show the user what actually went wrong
-            if (errors.Count > 0)
-            {
-                throw new InvalidOperationException("All API calls failed. Errors:\n" + string.Join("\n", errors));
-            }
-            
+        if (errors.Count > 0)
+            throw new InvalidOperationException("Sync incomplete. The previous download is still available. " + errors[0]);
+        if (records.Count == 0)
             throw new InvalidOperationException("NVD returned no candidate records.");
-        }
 
-        // NVD data is input to a review process, not a trusted executable definition pack.
-        string appDataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VaxDock", "definitions");
-        if (!Directory.Exists(appDataDir))
+        pack.SoftwareCveRules = records.Values.ToList();
+        pack.RemediationCards = records.Values.Select(rule => new RemediationCard
         {
-            Directory.CreateDirectory(appDataDir);
-        }
+            Id = rule.RemediationId,
+            Title = $"Remediate {rule.Id}",
+            Status = "VendorAdvisory"
+        }).ToList();
+        byte[] data = JsonSerializer.SerializeToUtf8Bytes(pack, new JsonSerializerOptions
+        {
+            DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
+        });
+        if (data.LongLength > VaxDrive.Shared.Definitions.TrustedDefinitionPackLoader.MaximumPackBytes)
+            throw new InvalidOperationException("The combined download exceeds the review size limit. Previous data retained.");
 
-        string fileName = $"candidate_{DateTime.UtcNow:yyyyMMdd_HHmmss}.json";
-        string filePath = Path.Combine(appDataDir, fileName);
-
-        string finalJson = JsonSerializer.Serialize(pack, new JsonSerializerOptions { WriteIndented = true });
-        File.WriteAllText(filePath, finalJson);
+        string filePath = Path.Combine(appDataDir, $"candidate_{end:yyyyMMdd_HHmmss_fff}.json");
+        File.WriteAllBytes(filePath + ".pending", data);
+        File.Move(filePath + ".pending", filePath);
     }
 }

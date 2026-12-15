@@ -25,6 +25,8 @@ public partial class SyncedDefinitions : Window
     {
         bool preview = DebugPreview.IsChecked == true;
         string cacheDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VaxDock", "definitions");
+        if (!preview && App.Session.DevelopmentPublisher)
+            cacheDir = Services.DockDefinitions.Cache(cacheDir);
         string searchPattern = preview ? "candidate_*.json" : "definitions_*.json";
 
         PackVersionText.Text = string.Empty;
@@ -54,7 +56,7 @@ public partial class SyncedDefinitions : Window
             var pack = preview
                 ? JsonSerializer.Deserialize<DefinitionPack>(TrustedDefinitionPackLoader.ReadBounded(
                     latest.FullName, TrustedDefinitionPackLoader.MaximumPackBytes))
-                : new Services.DefinitionLoader().LoadAndValidate(latest.FullName);
+                : Services.DockDefinitions.Loader().Load(latest.FullName);
 
             if (pack?.SoftwareCveRules is null || (preview && pack.SoftwareCveRules.Count == 0))
                 throw new JsonException("The selected file contains no candidate rules.");
@@ -63,8 +65,10 @@ public partial class SyncedDefinitions : Window
             GeneratedText.Text = pack.Generated;
             RulesCountText.Text = pack.SoftwareCveRules.Count.ToString();
             RulesList.ItemsSource = pack.SoftwareCveRules;
+            if (!preview)
+                StatusText.Text = $"Sequence {pack.Sequence} · Publisher key {pack.PublisherKeyId} · Published by {pack.PublishedBy ?? "Unrecorded"}";
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or DefinitionPackValidationException)
+        catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException or IOException or UnauthorizedAccessException or JsonException or DefinitionPackValidationException)
         {
             StatusText.Text = preview
                 ? $"Could not preview the candidate. {ex.Message}"

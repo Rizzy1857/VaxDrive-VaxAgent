@@ -4,8 +4,8 @@
              Height="280" Width="380">
     <UserControl.Resources>
         <Style x:Key="CardStyle" TargetType="Border">
-            <Setter Property="Background" Value="#0A0A0A"/>
-            <Setter Property="BorderBrush" Value="White"/>
+            <Setter Property="Background" Value="#201B2D"/>
+            <Setter Property="BorderBrush" Value="#75648C"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="CornerRadius" Value="12"/>
             <Setter Property="Width" Value="320"/>
@@ -56,5 +56,11 @@
             </StackPanel>
         </Border>
 
+        <Border x:Name="CardInstall" Style="{StaticResource CardStyle}" MouseLeftButtonDown="Card_MouseLeftButtonDown" Tag="Install">
+            <StackPanel Margin="25" VerticalAlignment="Center">
+                <TextBlock Text="Install Definitions" Style="{StaticResource CardTitle}" Foreground="#90E6BC"/>
+                <TextBlock Text="Import a signed vulnerability definitions pack." Style="{StaticResource CardDesc}"/>
+            </StackPanel>
+        </Border>
     </Canvas>
 </UserControl>

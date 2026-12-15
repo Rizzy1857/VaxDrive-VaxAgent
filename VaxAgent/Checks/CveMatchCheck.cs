@@ -71,40 +71,22 @@ public sealed class CveMatchCheck : ICheck
 
             if (isMatch)
             {
-                if (!TryParseSemVer(software.DisplayVersion, out Version parsedVersion))
+                var lower = rule.Match.MinVersion;
+                var upper = rule.Match.MaxVersion;
+                bool match;
+                if (string.IsNullOrEmpty(lower) && string.IsNullOrEmpty(upper))
                 {
-                    Console.WriteLine($"[HMAC_AUDIT] {DateTime.UtcNow:O} | CveMatchCheck | Warning: Invalid installed version '{software.DisplayVersion}' for {targetSoftware}. Skipping.");
-                    continue;
+                    match = TryParseSemVer(software.DisplayVersion, out _);
                 }
-
-                bool match = true;
-
-                if (!string.IsNullOrEmpty(rule.Match.MinVersion))
+                else
                 {
-                    if (TryParseSemVer(rule.Match.MinVersion, out Version minVersion))
-                    {
-                        if (parsedVersion < minVersion) match = false;
-                    }
-                    else
-                    {
-                        Console.WriteLine($"[HMAC_AUDIT] {DateTime.UtcNow:O} | CveMatchCheck | Warning: Invalid min_version '{rule.Match.MinVersion}' in rule {rule.Id}. Skipping.");
+                    if (!DefinitionVersionRange.TryParse(lower, upper, out var min, out var max) ||
+                        !DefinitionVersionRange.TryNumeric(software.DisplayVersion, out var installed))
                         continue;
-                    }
-                }
 
-                if (!string.IsNullOrEmpty(rule.Match.MaxVersion))
-                {
-                    if (TryParseSemVer(rule.Match.MaxVersion, out Version maxVersion))
-                    {
-                        if (parsedVersion > maxVersion) match = false;
-                    }
-                    else
-                    {
-                        Console.WriteLine($"[HMAC_AUDIT] {DateTime.UtcNow:O} | CveMatchCheck | Warning: Invalid max_version '{rule.Match.MaxVersion}' in rule {rule.Id}. Skipping.");
-                        continue;
-                    }
+                    match = (min is null || (lower?.StartsWith('>') == true ? installed > min : installed >= min)) &&
+                            (max is null || (upper?.StartsWith('<') == true ? installed < max : installed <= max));
                 }
-
                 if (match)
                 {
                     context.Result.Findings.Add(new Finding

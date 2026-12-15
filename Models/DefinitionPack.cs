@@ -17,6 +17,9 @@ public sealed class DefinitionPack
     [JsonPropertyName("expires_at")]
     public string ExpiresAt { get; set; } = string.Empty;
 
+    [JsonPropertyName("published_by")]
+    public string? PublishedBy { get; set; }
+
     [JsonPropertyName("pack_version")]
     public string PackVersion { get; set; } = string.Empty;
 
@@ -55,6 +58,20 @@ public sealed class SoftwareCveRule
 
     [JsonPropertyName("remediation_id")]
     public string RemediationId { get; set; } = string.Empty;
+
+    [JsonPropertyName("candidate_options")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RuleMatch[]? CandidateOptions { get; set; }
+
+    [JsonPropertyName("candidate_sources")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? CandidateSources { get; set; }
+
+    [JsonPropertyName("advisory_url")]
+    public string? AdvisoryUrl { get; set; }
+
+    [JsonPropertyName("review_notes")]
+    public string? ReviewNotes { get; set; }
 
     [JsonPropertyName("match")]
     public RuleMatch Match { get; set; } = new RuleMatch();

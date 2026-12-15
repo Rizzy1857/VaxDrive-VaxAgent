@@ -1,0 +1,106 @@
+﻿using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Media;
+using VaxDrive.Models;
+using VaxDrive.VaxDock.Services;
+using VaxDrive.VaxDock.Views;
+using Xunit;
+
+namespace VaxDrive.VaxDock.Tests.Services;
+
+public sealed class ReviewWorkflowTests
+{
+    private sealed class Feed : HttpMessageHandler
+    {
+        internal bool Fail;
+        internal bool SecondPage;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellation)
+        {
+            if (Fail) throw new HttpRequestException("offline");
+            string query = request.RequestUri!.Query;
+            bool keyword = query.Contains("keywordSearch=Siemens");
+            bool second = query.Contains("startIndex=1&");
+            SecondPage |= second;
+            string id = second ? "CVE-2025-1002" : "CVE-2025-1001";
+            string body = JsonSerializer.Serialize(new
+            {
+                totalResults = keyword ? 2 : 0,
+                vulnerabilities = keyword ? new[] { new { cve = new { id } } } : []
+            });
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
+        }
+    }
+
+    [Fact]
+    public async Task SyncAndReviewRecoverAfterCloseAndFailedDownload()
+    {
+        string cache = Directory.CreateTempSubdirectory("dock-review-").FullName;
+        try
+        {
+            var feed = new Feed();
+            using var client = new HttpClient(feed);
+            var sync = new NvdSyncService(client, cache, _ => Task.CompletedTask);
+            await sync.SyncDefinitionsAsync("");
+            Assert.True(feed.SecondPage);
+            string path = Assert.Single(Directory.GetFiles(cache, "candidate_*.json"));
+            byte[] original = File.ReadAllBytes(path);
+            feed.Fail = true;
+            await Assert.ThrowsAsync<InvalidOperationException>(() => sync.SyncDefinitionsAsync(""));
+            Assert.Equal(original, File.ReadAllBytes(path));
+
+            var completed = new TaskCompletionSource();
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    var application = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                    foreach (string name in new[] { "BgDarkBrush", "BorderBrush", "TextMutedBrush" })
+                        application.Resources[name] = Brushes.Black;
+                    ReviewDefinitionsWindow Open()
+                    {
+                        var view = new ReviewDefinitionsWindow(cache, DockSession.Engineering)
+                        {
+                            ShowInTaskbar = false, Opacity = 0
+                        };
+                        view.Show();
+                        Assert.Equal(2, view.Rules.Items.Count);
+                        return view;
+                    }
+
+                    var first = Open();
+                    first.ValidityDays.Text = "17";
+                    dynamic row = first.Rules.Items[0];
+                    var type = row.GetType();
+                    type.GetProperty("Include").SetValue(row, true);
+                    type.GetProperty("Notes").SetValue(row, "Reviewed");
+                    first.Close();
+                    var reopened = Open();
+                    object saved = reopened.Rules.Items[0];
+                    Assert.Equal("17", reopened.ValidityDays.Text);
+                    Assert.Equal("Reviewed", saved.GetType().GetProperty("Notes")!.GetValue(saved));
+                    Assert.Equal(true, saved.GetType().GetProperty("Include")!.GetValue(saved));
+                    reopened.Close();
+
+                    var pack = JsonSerializer.Deserialize<DefinitionPack>(original)!;
+                    pack.SoftwareCveRules[0].Severity = "HIGH";
+                    File.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(pack));
+                    var changed = Open();
+                    object updated = changed.Rules.Items[0];
+                    Assert.Equal(false, updated.GetType().GetProperty("Include")!.GetValue(updated));
+                    changed.Close();
+                    application.Shutdown();
+                    completed.SetResult();
+                }
+                catch (Exception error) { completed.SetException(error); }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            await completed.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        }
+        finally { Directory.Delete(cache, true); }
+    }
+}

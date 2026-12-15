@@ -22,11 +22,9 @@ public partial class Dashboard : Window
             ? Visibility.Visible : Visibility.Collapsed;
         if (App.Session.Managed && App.Session.Allows(DockPermission.ViewSignInHistory))
             SignInHistoryButton.Visibility = Visibility.Visible;
-        if (App.Session.Managed)
-        {
-            Title += $" - {App.Session.Name}";
-            SignOutButton.Visibility = Visibility.Visible;
-        }
+        EmployeeAccountText.Text = $"Signed in as {App.Session.Name}";
+        EmployeeRolesText.Text = $"Dock roles: {App.Session.RoleSummary}";
+        SignOutButton.Visibility = Visibility.Visible;
         Loaded += Dashboard_Loaded;
         App.Detector.OnIngestCompleted += OnIngestCompleted;
         App.Detector.UsbStatusChanged += OnUsbStatusChanged;
@@ -123,6 +121,11 @@ public partial class Dashboard : Window
         var exporter = new VaxDrive.VaxDock.Services.ExportService();
         exporter.ExportFindingsCsv(path);
         MessageBox.Show($"Exported to {path}", "Export Complete");
+    }
+
+    private void ActionCards_InstallClicked(object sender, EventArgs e)
+    {
+        new InstallDefinitionsWindow { Owner = this }.ShowDialog();
     }
 
     private async void ActionCards_SyncClicked(object sender, EventArgs e)

@@ -13,6 +13,26 @@ internal static class EncryptedDefinitionPack
 {
     private static readonly byte[] Profile = SHA256.HashData("VaxDrive.Definitions.v1"u8);
 
+    internal static byte[] Encrypt(byte[] payload, byte[] signature, Vax2RecipientKey recipient)
+    {
+        if (payload.Length == 0 || payload.LongLength > TrustedDefinitionPackLoader.MaximumPackBytes ||
+            signature.Length is 0 or > TrustedDefinitionPackLoader.MaximumSignatureBytes)
+            throw new InvalidDataException("Invalid signed definition pack size.");
+
+        byte[] plaintext = new byte[4 + signature.Length + payload.Length];
+        try
+        {
+            BinaryPrimitives.WriteInt32BigEndian(plaintext, signature.Length);
+            signature.CopyTo(plaintext, 4);
+            payload.CopyTo(plaintext, 4 + signature.Length);
+            return Vax2Envelope.Encrypt(plaintext, recipient.RecipientId, recipient.Key, 1, Profile);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(plaintext);
+        }
+    }
+
     internal static DefinitionPack Load(string directory)
     {
         var loader = new TrustedDefinitionPackLoader();

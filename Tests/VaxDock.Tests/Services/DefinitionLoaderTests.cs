@@ -112,6 +112,83 @@ public sealed class DefinitionLoaderTests : IDisposable
         Assert.Throws<DefinitionPackValidationException>(() => CreateLoader().Load(path, minimumSequence: 43));
     }
 
+    [Fact]
+    public void Install_PublishesVerifiedPairAndLeavesCacheUnchangedOnTampering()
+    {
+        string source = WriteSignedPack(ValidPack());
+        string cache = Path.Combine(_directory, "installed");
+        var loader = CreateLoader();
+        var installed = VaxDrive.VaxDock.Services.DefinitionPackInstaller.Install(source, cache, loader);
+
+        string[] files = Directory.GetFiles(cache);
+        string packPath = Assert.Single(Directory.GetFiles(cache, "definitions_*.json"),
+            path => !path.EndsWith(".sig.json", StringComparison.Ordinal));
+        Assert.Equal(installed.Sequence, loader.Load(packPath).Sequence);
+        Assert.Equal(File.ReadAllBytes(source), File.ReadAllBytes(packPath));
+        Assert.Equal(File.ReadAllBytes(source + ".sig.json"), File.ReadAllBytes(packPath + ".sig.json"));
+
+        File.AppendAllText(source, " ");
+        Assert.Throws<DefinitionPackValidationException>(() =>
+            VaxDrive.VaxDock.Services.DefinitionPackInstaller.Install(source, cache, loader));
+        Assert.Equal(files.Length, Directory.GetFiles(cache).Length);
+    }
+    [Fact]
+    public void Publish_RequiresTrustedSigningKeyAndInstallsReadablePack()
+    {
+        string cache = Path.Combine(_directory, "published");
+        var loader = CreateLoader();
+        var pack = ValidPack();
+        using var wrongKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+
+        Assert.Throws<DefinitionPackValidationException>(() =>
+            VaxDrive.VaxDock.Services.DefinitionPackPublisher.SignAndInstall(pack, wrongKey, cache, loader));
+        Assert.False(Directory.Exists(cache));
+
+        VaxDrive.VaxDock.Services.DefinitionPackPublisher.SignAndInstall(pack, _publisher, cache, loader);
+        string path = Assert.Single(Directory.GetFiles(cache, "definitions_*.json"),
+            name => !name.EndsWith(".sig.json", StringComparison.Ordinal));
+        Assert.Equal(pack.PackVersion, loader.Load(path).PackVersion);
+    }
+    [Fact]
+    public void Install_CheckpointRejectsRollbackAndConflictingContentAcrossCalls()
+    {
+        string cache = Path.Combine(_directory, "checkpoint");
+        var pack = ValidPack();
+        string original = WriteSignedPack(pack);
+        VaxDrive.VaxDock.Services.DefinitionPackInstaller.Install(original, cache, CreateLoader());
+        VaxDrive.VaxDock.Services.DefinitionPackInstaller.Install(original, cache, CreateLoader());
+
+        pack.PackVersion += "-different";
+        string conflict = WriteSignedPack(pack);
+        Assert.Throws<DefinitionPackValidationException>(() =>
+            VaxDrive.VaxDock.Services.DefinitionPackInstaller.Install(conflict, cache, CreateLoader()));
+
+        pack.Sequence--;
+        string older = WriteSignedPack(pack);
+        Assert.Throws<DefinitionPackValidationException>(() =>
+            VaxDrive.VaxDock.Services.DefinitionPackInstaller.Install(older, cache, CreateLoader()));
+        Assert.Single(Directory.GetFiles(cache, "definitions_*.json"),
+            path => !path.EndsWith(".sig.json", StringComparison.Ordinal));
+    }
+    [Fact]
+    public void Export_ProducesPackageReadableByAgent()
+    {
+        var pack = ValidPack();
+        pack.PublishedBy = "fixture-publisher";
+        pack.SoftwareCveRules[0].AdvisoryUrl = "https://example.test/advisory";
+        string source = WriteSignedPack(pack);
+        var loader = CreateLoader();
+        var now = DateTimeOffset.UtcNow;
+        using var recipient = new Vax2RecipientKey(Guid.NewGuid(), RSA.Create(3072));
+        var bundle = VaxDrive.VaxDock.Services.EncryptedDefinitionExport.Create(File.ReadAllBytes(source),
+            File.ReadAllBytes(source + ".sig.json"), recipient, _publisher, loader, now);
+        using var stream = new MemoryStream(bundle.Encrypted);
+        var inventory = UsbDefinitionInventory.Verify(loader, bundle.Inventory, bundle.Signature, stream, now);
+        var restored = EncryptedDefinitionPack.Decrypt(loader, inventory, bundle.Encrypted, recipient, now);
+        Assert.Equal(pack.Sequence, restored.Sequence);
+        Assert.Equal(pack.PublishedBy, restored.PublishedBy);
+        Assert.Equal(pack.SoftwareCveRules[0].AdvisoryUrl, restored.SoftwareCveRules[0].AdvisoryUrl);
+    }
     private TrustedDefinitionPackLoader CreateLoader() => new(new Dictionary<string, string>
     {
         ["test-publisher"] = _publisher.ExportSubjectPublicKeyInfoPem()

@@ -65,6 +65,8 @@
                                     <StackPanel Grid.Column="0">
                                         <TextBlock Text="{Binding Id}" Foreground="White" FontWeight="Bold" FontSize="16" Margin="0,0,0,4"/>
                                         <TextBlock Text="{Binding Component}" Foreground="#AAAAAA" FontSize="14" TextWrapping="Wrap"/>
+                                        <TextBlock Text="{Binding AdvisoryUrl}" Foreground="#90E6BC" TextWrapping="Wrap"/>
+                                        <TextBlock Text="{Binding ReviewNotes}" Foreground="#AAAAAA" TextWrapping="Wrap"/>
                                     </StackPanel>
                                     
                                     <StackPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center">

@@ -24,4 +24,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
   </ItemGroup>
+  <ItemGroup Condition="'$(Configuration)' == 'Debug'">
+    <AssemblyMetadata Include="DockDevelopmentAdmin" Value="$(MSBuildProjectDirectory)\obj\development-admin.sid" />
+  </ItemGroup>
 </Project>

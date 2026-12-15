@@ -10,6 +10,7 @@ namespace VaxDrive.VaxDock.Views;
 
 public partial class CardSwapControl : UserControl
 {
+    public event EventHandler? InstallClicked;
     public event EventHandler? SyncClicked;
     public event EventHandler? ViewClicked;
     public event EventHandler? PrepareClicked;
@@ -23,7 +24,7 @@ public partial class CardSwapControl : UserControl
         if (App.UsbPilotEnabled)
         {
             PrepareTitle.Text = "Update USB";
-            PrepareDescription.Text = "Run the pilot malware check on a connected VAXDRIVE USB.";
+            PrepareDescription.Text = "Screen a registered VAXDRIVE USB, verify its contents, or process returned scan results.";
         }
 
         Loaded += OnLoaded;
@@ -31,7 +32,7 @@ public partial class CardSwapControl : UserControl
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
-        _cards = new List<Border> { CardSync, CardView, CardPrepare };
+        _cards = new List<Border> { CardInstall, CardSync, CardView, CardPrepare };
         UpdateCardPositions(animate: false);
     }
 
@@ -44,7 +45,7 @@ public partial class CardSwapControl : UserControl
             Panel.SetZIndex(card, total - i);
 
             double targetScale = 1.0 - (i * 0.08);
-            double targetY = i * -40;
+            double targetY = i * -32;
 
             if (card.RenderTransform is not TransformGroup tg)
             {
@@ -109,6 +110,7 @@ public partial class CardSwapControl : UserControl
                 if (tag == "Sync") SyncClicked?.Invoke(this, EventArgs.Empty);
                 else if (tag == "View") ViewClicked?.Invoke(this, EventArgs.Empty);
                 else if (tag == "Prepare") PrepareClicked?.Invoke(this, EventArgs.Empty);
+                else if (tag == "Install") InstallClicked?.Invoke(this, EventArgs.Empty);
             };
             
             scale.BeginAnimation(ScaleTransform.ScaleXProperty, pressAnimX);

@@ -9,17 +9,21 @@ namespace VaxDrive.VaxDock;
 
 public partial class App : Application
 {
+    private readonly System.Windows.Threading.DispatcherTimer _accessCheck = new()
+    {
+        Interval = TimeSpan.FromSeconds(5)
+    };
     private bool _databaseInitialized;
     private bool _watchingWindowsSession;
     private long? _signInId;
     private string? _sessionEndReason;
-    internal static DockSession Session { get; private set; } = DockSession.Engineering;
+    internal static DockSession Session { get; private set; } = null!;
     public static ScanRepository ScanRepo { get; private set; } = null!;
     public static DeviceRepository DeviceRepo { get; private set; } = null!;
     public static FindingRepository FindingRepo { get; private set; } = null!;
     public static QuarantineService Quarantine { get; private set; } = null!;
     public static IngestPipeline Pipeline { get; private set; } = null!;
-    internal static bool UsbPilotEnabled { get; } = Environment.GetEnvironmentVariable("VAXDOCK_USB_PILOT") == "1";
+    internal static bool UsbPilotEnabled { get; } = Environment.GetEnvironmentVariable("VAXDOCK_USB_PILOT") != "0";
     internal static UsbRegistry? UsbRegistrations { get; private set; }
     internal static UsbVisitStore? UsbVisits { get; private set; }
     internal static UsbMalwareGate UsbGate { get; } = new();
@@ -41,17 +45,23 @@ public partial class App : Application
             return;
         }
 
-        if (Session.Managed)
-        {
-            SystemEvents.SessionSwitch += OnWindowsSessionSwitch;
-            _watchingWindowsSession = true;
+        SystemEvents.SessionSwitch += OnWindowsSessionSwitch;
+        _watchingWindowsSession = true;
 
-            if (new Views.DockSignInWindow(Session.Name).ShowDialog() != true)
-            {
-                Shutdown();
-                return;
-            }
+        if (new Views.DockSignInWindow(Session).ShowDialog() != true)
+        {
+            Shutdown();
+            return;
         }
+
+        if (!HasCurrentAccess())
+        {
+            Shutdown(1);
+            return;
+        }
+
+        _accessCheck.Tick += CheckSessionAccess;
+        _accessCheck.Start();
 
         string dbPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "VaxDrive.db");
         DatabaseBootstrap.Initialize(dbPath);
@@ -90,13 +100,33 @@ public partial class App : Application
         MainWindow.Show();
     }
 
-    internal void SignOutOfDock()
+    private static bool HasCurrentAccess()
     {
-        if (Session.Managed)
-            EndManagedSession("Signed out of Dock");
+        try
+        {
+            var current = DockSession.Open();
+            return string.Equals(current.Name, Session.Name, StringComparison.OrdinalIgnoreCase)
+                && current.RoleSummary == Session.RoleSummary;
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or
+                                   IOException or System.ComponentModel.Win32Exception)
+        {
+            return false;
+        }
     }
 
-    private void EndManagedSession(string reason)
+    private void CheckSessionAccess(object? sender, EventArgs e)
+    {
+        if (!HasCurrentAccess())
+            EndDockSession("Dock access changed or could not be verified");
+    }
+
+    internal void SignOutOfDock()
+    {
+        EndDockSession("Signed out of Dock");
+    }
+
+    private void EndDockSession(string reason)
     {
         if (_sessionEndReason is not null || Dispatcher.HasShutdownStarted)
             return;
@@ -116,11 +146,12 @@ public partial class App : Application
         };
         if (reason is not null)
             Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Send,
-                new Action(() => EndManagedSession(reason)));
+                new Action(() => EndDockSession(reason)));
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _accessCheck.Stop();
         if (_watchingWindowsSession)
             SystemEvents.SessionSwitch -= OnWindowsSessionSwitch;
         Detector?.Dispose();

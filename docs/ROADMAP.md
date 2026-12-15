@@ -1,8 +1,8 @@
 # Implementation handoff and remediation roadmap
 
-Updated 2026-12-14. Start with the [GPT-6.2 Sol (specialized) handoff](#gpt-62-sol-specialized-handoff). The registered USB pilot is in development. Field qualification is open. Use [audit IDs](SECURITY_AUDIT.md) to trace changes and [product scope](PRODUCT_DIRECTION.md) to resolve scope questions.
+Updated 2026-12-15. Start with the [GPT-6.2 Sol (specialized) handoff](#gpt-62-sol-specialized-handoff). The registered USB pilot is in development. Field qualification is open. Use [audit IDs](SECURITY_AUDIT.md) to trace changes and [product scope](PRODUCT_DIRECTION.md) to resolve scope questions.
 
-Use the [product delivery plan](DELIVERY_PLAN.md) for feature coverage, milestones M0–M9, acceptance tests and recovery. The numbered engineering packages below remain the technical dependencies.
+For the next M5 and M7 changes, follow the [NVD review roadmap](NVD_REVIEW_ROADMAP.md). See the [product delivery plan](DELIVERY_PLAN.md) for feature coverage, milestones M0–M9, acceptance tests and recovery. The numbered engineering packages below remain the technical dependencies.
 
 ## Current implementation status
 
@@ -74,7 +74,7 @@ Write schema/envelope fixtures before replacing readers. Back up the database wi
 
 **Proposed, 2026-12-14.** Start with a data-only USB and a locally installed collector on approved Windows OT workstations. The portable collector design below remains a separate deployment option. Each phase requires its own review and acceptance evidence. All phases are open.
 
-**Implementation status.** The shared verifier accepts signed issue manifests and workstation receipts, checks enrollment and sequence inputs, and verifies the hashes of staged files. The initial format covers one encrypted definition package and one result per receipt. Launch VaxDock with VAXDOCK_USB_PILOT=1 to test the pilot entry point. It suppresses automatic import and offers a read-only malware check for a single confirmed VAXDRIVE volume. The Dock registry persists explicit enrollment, lost and revoked states, and transition history in additive SQLite tables. Pilot checks require an active record for the Windows volume GUID. This identifier supports local pilot tracking and can change or be cloned. Trusted checkpoints, field identity proof, signing and key enrollment, issuing and archiving, and the workstation shortcut are still open.
+**Implementation status.** The shared verifier accepts signed issue manifests and workstation receipts, checks enrollment and sequence inputs, and verifies the hashes of staged files. The initial format covers one encrypted definition package and one result per receipt. VaxDock opens with Update USB by default. Set `VAXDOCK_USB_PILOT=0` before launch to use the legacy Prepare Drive workflow. It suppresses automatic import and offers a read-only malware check for a single confirmed VAXDRIVE volume. The Dock registry persists explicit enrollment, lost and revoked states, and transition history in additive SQLite tables. Pilot checks require an active record for the Windows volume GUID. This identifier supports local pilot tracking and can change or be cloned. Trusted checkpoints, field identity proof, signing and key enrollment, issuing and archiving, and the workstation shortcut are still open.
 
 ### Operator workflow and trust boundaries
 
