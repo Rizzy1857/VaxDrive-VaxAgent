@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Text.Json;
@@ -52,6 +52,10 @@ public sealed class ReviewWorkflowTests
             await Assert.ThrowsAsync<InvalidOperationException>(() => sync.SyncDefinitionsAsync(""));
             Assert.Equal(original, File.ReadAllBytes(path));
 
+            var candidate = JsonSerializer.Deserialize<DefinitionPack>(original)!;
+            candidate.SoftwareCveRules[0].Match.SoftwareName = "fixture_engineering_suite";
+            original = JsonSerializer.SerializeToUtf8Bytes(candidate);
+            File.WriteAllBytes(path, original);
             var completed = new TaskCompletionSource();
             var thread = new Thread(() =>
             {
@@ -62,7 +66,7 @@ public sealed class ReviewWorkflowTests
                         application.Resources[name] = Brushes.Black;
                     ReviewDefinitionsWindow Open()
                     {
-                        var view = new ReviewDefinitionsWindow(cache, DockSession.Engineering)
+                        var view = new ReviewDefinitionsWindow(cache, DockSession.Engineering, ["Fixture Engineering Suite"])
                         {
                             ShowInTaskbar = false, Opacity = 0
                         };
@@ -72,6 +76,13 @@ public sealed class ReviewWorkflowTests
                     }
 
                     var first = Open();
+                    Assert.True(first.InventoryOnly.IsEnabled);
+                    first.InventoryOnly.IsChecked = true;
+                    first.InventoryOnly.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                    Assert.Single(first.Rules.Items);
+                    first.InventoryOnly.IsChecked = false;
+                    first.InventoryOnly.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                    Assert.Equal(2, first.Rules.Items.Count);
                     first.ValidityDays.Text = "17";
                     dynamic row = first.Rules.Items[0];
                     var type = row.GetType();

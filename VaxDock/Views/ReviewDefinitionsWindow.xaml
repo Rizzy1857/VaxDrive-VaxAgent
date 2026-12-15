@@ -46,6 +46,21 @@
                                 <Button DockPanel.Dock="Right" Content="Clear" Click="Clear_Click"/>
                                 <TextBox x:Name="Search" TextChanged="Search_Changed" VerticalContentAlignment="Center" AutomationProperties.Name="Search definitions"/>
                             </DockPanel>
+                            <Button Content="Rebuild from saved NVD data" Click="Rebuild_Click" HorizontalAlignment="Left"/>
+                            <TextBlock Text="Filter by NVD product" Margin="0,10,0,3"/>
+                            <ComboBox x:Name="ProductFilter" Margin="0" MaxDropDownHeight="300"
+                                      Foreground="#151020" AutomationProperties.Name="Filter by NVD product"/>
+                            <CheckBox x:Name="InventoryOnly" Content="Show products seen in verified inventory"
+                                      Foreground="White" Margin="0,6,0,0" Click="Filter_Click"/>
+                            <TextBlock x:Name="InventoryStatus" Foreground="{StaticResource TextMutedBrush}"
+                                       TextWrapping="Wrap" Margin="0,3,0,0"/>
+                            <DockPanel Margin="0,5,0,0">
+                                <Button DockPanel.Dock="Right" Content="Save alias" Click="SaveAlias_Click"/>
+                                <TextBox x:Name="AliasName" MaxLength="256" VerticalContentAlignment="Center"
+                                         ToolTip="Installed name for the selected NVD product"
+                                         AutomationProperties.Name="Installed software alias"/>
+                            </DockPanel>
+                            <TextBlock x:Name="AliasStatus" TextWrapping="Wrap" Foreground="{StaticResource TextMutedBrush}"/>
                             <WrapPanel Margin="0,8,0,8">
                                 <RadioButton x:Name="AllFilter" Content="All" Foreground="White" Click="Filter_Click" IsChecked="True"/>
                                 <RadioButton x:Name="MissingFilter" Content="Needs details" Foreground="White" Click="Filter_Click" Margin="14,0"/>
@@ -111,6 +126,7 @@
                                     <TextBlock Text="Choose a product and affected range" Style="{StaticResource Caption}"/>
                                     <ComboBox ItemsSource="{Binding Options}" SelectedItem="{Binding SelectedOption}" Margin="0" Foreground="#151020"/>
                                 </StackPanel>
+                                <Button Content="Use saved installed name" HorizontalAlignment="Left" Click="UseAlias_Click" />
                                 <TextBlock Text="Installed software name" Style="{StaticResource Caption}"/>
                                 <TextBox Text="{Binding Software, UpdateSourceTrigger=PropertyChanged}"/>
                                 <UniformGrid Columns="2">

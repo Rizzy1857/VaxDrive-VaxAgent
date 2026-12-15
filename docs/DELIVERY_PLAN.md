@@ -121,6 +121,14 @@ M0 → M1 → M2 → M3 → M4 → M5 → M6 is the first complete local visit. 
 
 ### M5 — Update USB, publish and check out
 
+**Next software work.** Follow the [NVD review roadmap](NVD_REVIEW_ROADMAP.md) in order with M7. Work can start using saved candidates while M4 hardware qualification is pending.
+
+- [ ] Phase 1. Refresh previously saved CVEs, retain source configurations and record a reason for each missing suggestion. Reconcile all 355 baseline IDs. Exercise repeated imports, interrupted pages and unchanged drafts.
+- [ ] Phase 2. Add product selection and preview which rules each local alias affects. Keep ambiguous matches out of automatic selection.
+- [ ] Phase 3. Reconcile NVD and issuing organization records. Preserve exclusions, source links and version boundaries. Require review of conflicting evidence before publication.
+
+Dock already supports paged sync, editable suggestions, draft recovery, manual signing, sequence checks and local encrypted export. Live managed signing still requires certificate qualification.
+
 The publication service checks an existing reservation and staged definition digest, reads back the manifest before publishing the signature, and verifies both files afterward. An in-memory target exercises interrupted publication, retry after reopening the store, conflicting content, disconnection and revocation. The Windows writer requires a pre-staged layout and empty results directory. It locks the verification directory, flushes each temporary file and renames it without overwriting existing files. Unexpected entries, including leftover temporary files, block publication pending reconciliation. A disposable local Windows fixture exercised file creation, conflict handling and layout rejection. The local Release suite passed 111 tests. The Agent supports the pilot encrypted definition profile described in SETUP. A fixture covers decryption, inner signature rejection, ciphertext tampering and mismatched pack versions. Publication checks identity/registration.cert as a bounded signed JSON record using a separate registration authority key. The version 1 payload binds the media ID, Windows volume path and validity window. The certificate must cover the visit through expiration and remain byte-identical throughout publication. Fixtures reject malformed, mismatched, stale, replaced and incorrectly signed records. A copied certificate and volume identity cannot establish hardware authenticity. The registry now offers explicit certificate provisioning after screening. Temporary certificate tests cover pin selection, expiry and missing signing keys. Production key enrollment, checkout UI integration, OS metadata policy and physical USB qualification remain open.
 
 Update USB displays the open visit ID before screening. With no open visit, the operator can request screening only or also check the staged layout and registration using the pinned public certificate. Existing issue files block the latter check. The read-only check also verifies a detached publisher signature over the encrypted definition inventory, the machine sequence floor and the file digest. Publication rechecks the inventory against the reserved issue and requires validity through visit expiry. Dock persists the highest accepted USB definition sequence and inventory digest across sessions. SQLite fixtures cover concurrent updates, publisher changes, same-sequence conflicts and rollback rejection before publication writes. Dock compares the current visit with the confirmed selection before reading return files. Local SQLite fixtures cover closure, replacement, a new reservation during screening and a mismatched closure checkpoint.
@@ -151,6 +159,8 @@ Dock records the reserving session, signed validity window, issuer public key fi
 **Exit evidence:** complete M0's simulated visit through M4 return using real test signatures. Repeat with wrong workstation, changed package, replay, interrupted result write, timed-out module and missing receipt. Document that a valid signature cannot establish the truth of a compromised host's observations.
 
 ### M7 — Analyst review, intelligence quality and reports
+
+- [ ] Phase 4 of the [NVD review roadmap](NVD_REVIEW_ROADMAP.md). Compare a proposed pack with its predecessor on the same inventory. Show added and removed findings before signing. Verify agreement with the Agent after encryption and decryption. Record false matches, missed versions and manual edits on both the baseline and a separate recent sample.
 
 **Owner** Assessment engineering and security analysts · **Packages** 3–5 · **Needs** M4–M5 fixtures
 

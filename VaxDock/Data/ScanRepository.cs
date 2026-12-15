@@ -45,6 +45,7 @@ public sealed class ScanRepository
                     existing.CommandText = "UPDATE Scans SET EnvelopeTrust = @trust, RawJson = '' WHERE ScanId = @scanId";
                     existing.Parameters.AddWithValue("@trust", envelopeTrust);
                     existing.ExecuteNonQuery();
+                    IndexSoftwareNames(conn, transaction, scan);
                 }
 
                 return;
@@ -92,6 +93,9 @@ public sealed class ScanRepository
 
             cmdScan.ExecuteNonQuery();
         }
+
+        if (envelopeTrust == ReceiptVerifiedTrust)
+            IndexSoftwareNames(conn, transaction, scan);
 
         // Insert Findings
         if (scan.Findings != null)
@@ -240,6 +244,41 @@ public sealed class ScanRepository
         }
         return results;
     }
+    private static void IndexSoftwareNames(SqliteConnection conn, SqliteTransaction transaction, ScanResult scan)
+    {
+        using var command = conn.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "INSERT OR IGNORE INTO VerifiedSoftwareNames (ScanId, DisplayName) VALUES (@scan, @name)";
+        command.Parameters.AddWithValue("@scan", scan.ScanId);
+        var name = command.Parameters.Add("@name", SqliteType.Text);
+        foreach (string displayName in scan.InstalledSoftware.Select(software => software.DisplayName)
+                     .Where(value => !string.IsNullOrWhiteSpace(value)).Distinct(StringComparer.Ordinal))
+        {
+            name.Value = displayName.Trim();
+            command.ExecuteNonQuery();
+        }
+    }
+
+    internal static string[] ReadVerifiedSoftwareNames()
+    {
+        using var command = DatabaseBootstrap.GetConnection().CreateCommand();
+        command.CommandText = """
+            WITH Latest AS (
+                SELECT ScanId, ROW_NUMBER() OVER (
+                    PARTITION BY DeviceId ORDER BY julianday(Timestamp) DESC, ScanId DESC
+                ) AS Position
+                FROM Scans WHERE EnvelopeTrust = @trust AND Quarantined = 0
+            )
+            SELECT DISTINCT DisplayName FROM VerifiedSoftwareNames
+            JOIN Latest USING (ScanId) WHERE Position = 1
+            ORDER BY DisplayName
+            """;
+        command.Parameters.AddWithValue("@trust", ReceiptVerifiedTrust);
+        using var reader = command.ExecuteReader();
+        var names = new List<string>();
+        while (reader.Read()) names.Add(reader.GetString(0));
+        return names.ToArray();
+    }
 }
 
 public sealed class ScanSummary
@@ -253,4 +292,5 @@ public sealed class ScanSummary
     public string Completeness { get; init; } = "Unknown";
     public string EnvelopeTrust { get; init; } = "legacy-unknown";
     public string DefinitionsPackGenerated { get; init; } = "";
+
 }

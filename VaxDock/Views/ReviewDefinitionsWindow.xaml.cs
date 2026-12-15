@@ -18,16 +18,51 @@ public partial class ReviewDefinitionsWindow : Window
     private ReviewRow[] rows = [];
 
     public ReviewDefinitionsWindow() : this(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "VaxDock", "definitions"), App.Session) { }
+        "VaxDock", "definitions"), App.Session)
+    {
+        if (!App.Session.Allows(DockPermission.Review)) return;
+        try
+        {
+            inventoryNames = Data.ScanRepository.ReadVerifiedSoftwareNames();
+            inventoryKeys = inventoryNames.Select(NormalizeProduct).Where(key => key.Length > 0).ToHashSet();
+            UpdateInventoryFilter();
+            UpdateAliasEditor();
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException)
+        {
+            StatusText.Text = "Verified inventory names are unavailable. You can still enter aliases manually.";
+        }
+    }
 
-    internal ReviewDefinitionsWindow(string directory, DockSession session)
+    internal ReviewDefinitionsWindow(string directory, DockSession session, string[]? verifiedNames = null)
     {
         cache = directory;
+        inventoryNames = verifiedNames ?? [];
+        inventoryKeys = inventoryNames.Select(NormalizeProduct).Where(key => key.Length > 0).ToHashSet();
         InitializeComponent();
         Account.Text = session.DevelopmentPublisher ? "Development signing" : session.Name;
         Rules.SelectionChanged += (_, _) => UpdateEditor();
+        aliasesPath = Path.Combine(session.DevelopmentPublisher ? Path.Combine(cache, "development") : cache, "product-aliases.json");
+        LoadAliases();
+        UpdateInventoryFilter();
+        ProductFilter.SelectionChanged += (_, _) =>
+        {
+            UpdateAliasEditor();
+            RefreshList();
+        };
+        LoadProductFilter();
+        UpdateAliasEditor();
         RefreshList();
         PublishButton.IsEnabled = false;
+        draftPath = Path.Combine(session.DevelopmentPublisher ? Path.Combine(cache, "development") : cache, "review-draft.json");
+        saveTimer.Tick += (_, _) => SaveDraft();
+        Closed += (_, _) => SaveDraft();
+        LoadCandidates();
+        ValidityDays.TextChanged += (_, _) => QueueSave();
+    }
+
+    private void LoadCandidates()
+    {
         try
         {
             string? path = Directory.Exists(cache) ? new DirectoryInfo(cache).EnumerateFiles("candidate_*.json")
@@ -46,18 +81,42 @@ public partial class ReviewDefinitionsWindow : Window
                 throw new DefinitionPackValidationException("The download has no rules to review.");
 
             rows = rules.Where(rule => rule?.Match?.Type == "unreviewed").Select(rule => new ReviewRow(rule)).ToArray();
-            draftPath = Path.Combine(session.DevelopmentPublisher ? Path.Combine(cache, "development") : cache, "review-draft.json");
             RestoreDraft();
-            saveTimer.Tick += (_, _) => SaveDraft();
-            Closed += (_, _) => SaveDraft();
-            ValidityDays.TextChanged += (_, _) => QueueSave();
+            saveTimer.Stop();
+            dirty = false;
             foreach (var row in rows)
                 row.PropertyChanged += OnRuleChanged;
+            LoadProductFilter();
             RefreshList();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or DefinitionPackValidationException)
         {
             StatusText.Text = $"Could not open the NVD download. {ex.Message}";
+        }
+    }
+
+    private void Rebuild_Click(object sender, RoutedEventArgs e)
+    {
+        SaveDraft();
+        if (dirty) return;
+
+        try
+        {
+            int count = NvdSyncService.RebuildSuggestions(cache);
+            if (count == 0)
+            {
+                StatusText.Text = "No saved NVD records. Run Sync NVD Definitions first.";
+                return;
+            }
+
+            edits.Clear();
+            LoadCandidates();
+            StatusText.Text = $"Rebuilt suggestions for {count} CVEs from saved NVD data. Unchanged drafts were restored.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or
+                                   JsonException or DefinitionPackValidationException)
+        {
+            StatusText.Text = $"Could not rebuild suggestions. {ex.Message}";
         }
     }
 
@@ -135,16 +194,139 @@ public partial class ReviewDefinitionsWindow : Window
         Editor.ScrollToTop();
     }
 
+    private string[] inventoryNames = [];
+    private HashSet<string> inventoryKeys = [];
+
+    private bool IsInInventory(string product) =>
+        inventoryKeys.Contains(NormalizeProduct(aliases.TryGetValue(product, out var alias) ? alias : product));
+
+    private void UpdateInventoryFilter()
+    {
+        InventoryOnly.IsEnabled = inventoryKeys.Count > 0;
+        InventoryStatus.Text = inventoryKeys.Count == 0
+            ? "No verified software inventory available yet."
+            : "";
+    }
+    private readonly string aliasesPath;
+    private readonly Dictionary<string, string> aliases = new(StringComparer.OrdinalIgnoreCase);
+
+    private void LoadAliases()
+    {
+        if (!File.Exists(aliasesPath)) return;
+        try
+        {
+            var data = TrustedDefinitionPackLoader.ReadBounded(aliasesPath, 1024 * 1024);
+            foreach (var entry in JsonSerializer.Deserialize<Dictionary<string, string>>(data) ?? [])
+                if (!string.IsNullOrWhiteSpace(entry.Value) && entry.Value.Length <= 256)
+                    aliases[entry.Key] = entry.Value;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or DefinitionPackValidationException)
+        {
+            StatusText.Text = "Could not read saved product aliases.";
+        }
+    }
+
+    private void UpdateAliasEditor()
+    {
+        var choice = ProductFilter.SelectedItem as ProductChoice;
+        AliasName.IsEnabled = choice?.Name is not null;
+        AliasName.Text = choice?.Name is string name && aliases.TryGetValue(name, out var alias) ? alias : "";
+        if (choice?.Name is string product && AliasName.Text.Length == 0)
+        {
+            string normalized = NormalizeProduct(product);
+            var matches = inventoryNames.Where(name => name.Length <= AliasName.MaxLength &&
+                    normalized.Length > 0 && NormalizeProduct(name) == normalized)
+                .Distinct(StringComparer.OrdinalIgnoreCase).Take(2).ToArray();
+            if (matches.Length == 1)
+            {
+                AliasName.Text = matches[0];
+                AliasStatus.Text = $"Suggested from verified inventory. Confirm the product before saving. {choice.Count} CVEs list it.";
+                return;
+            }
+        }
+
+        AliasStatus.Text = choice?.Name is null
+            ? "Choose a product to save its installed name."
+            : $"{choice.Count} CVEs list this product. Saving an alias leaves their rules for individual review.";
+    }
+
+    private static string NormalizeProduct(string value) =>
+        string.Concat(value.Where(character => !char.IsWhiteSpace(character) && character != '_')).ToUpperInvariant();
+
+    private void SaveAlias_Click(object sender, RoutedEventArgs e)
+    {
+        if (ProductFilter.SelectedItem is not ProductChoice { Name: string product }) return;
+        string alias = AliasName.Text.Trim();
+        var updated = new Dictionary<string, string>(aliases, StringComparer.OrdinalIgnoreCase);
+        if (alias.Length == 0) updated.Remove(product);
+        else updated[product] = alias;
+
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(aliasesPath)!);
+            string pending = aliasesPath + "." + Guid.NewGuid().ToString("N") + ".pending";
+            File.WriteAllBytes(pending, JsonSerializer.SerializeToUtf8Bytes(updated));
+            File.Move(pending, aliasesPath, overwrite: true);
+            aliases.Clear();
+            foreach (var entry in updated) aliases.Add(entry.Key, entry.Value);
+            RefreshList();
+            StatusText.Text = alias.Length == 0 ? "Alias removed." : "Alias saved. Use it on a CVE after confirming its product.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            StatusText.Text = $"Could not save the alias. {ex.Message}";
+        }
+    }
+
+    private void UseAlias_Click(object sender, RoutedEventArgs e)
+    {
+        if (Rules.SelectedItem is not ReviewRow row) return;
+        string? product = row.SelectedOption?.Match.SoftwareName ?? row.Candidate.Match.SoftwareName;
+        if (product is null || !aliases.TryGetValue(product, out var alias))
+        {
+            StatusText.Text = "Choose the affected product and save an alias for it first.";
+            return;
+        }
+
+        row.Software = alias;
+        row.Include = false;
+        StatusText.Text = "Installed name filled. Confirm the version range and include the rule when ready.";
+    }
+
+    private sealed record ProductChoice(string? Name, int Count)
+    {
+        public override string ToString() => Name is null ? "All products" : $"{Name} ({Count})";
+    }
+
+    private void LoadProductFilter()
+    {
+        string? prior = (ProductFilter.SelectedItem as ProductChoice)?.Name;
+        var choices = rows.SelectMany(row => row.ProductNames.Select(name => (name, row.Candidate.Id)))
+            .GroupBy(item => item.name, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(group => group.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(group => new ProductChoice(group.Key, group.Select(item => item.Id).Distinct().Count()))
+            .Prepend(new ProductChoice(null, rows.Length)).ToArray();
+        ProductFilter.ItemsSource = choices;
+        ProductFilter.SelectedItem = choices.FirstOrDefault(choice =>
+            string.Equals(prior, choice.Name, StringComparison.OrdinalIgnoreCase)) ?? choices[0];
+    }
+
     private void RefreshList()
     {
         var previous = Rules.SelectedItem as ReviewRow;
         string query = Search.Text.Trim();
+        string? product = (ProductFilter.SelectedItem as ProductChoice)?.Name;
         visible = rows.Where(row =>
+            (product is null || row.ProductNames.Contains(product, StringComparer.OrdinalIgnoreCase)) &&
+            (InventoryOnly.IsChecked != true || (product is not null
+                ? IsInInventory(product)
+                : row.ProductNames.Any(IsInInventory))) &&
             (MissingFilter.IsChecked != true || !row.Complete) &&
             (IncludedFilter.IsChecked != true || row.Include) &&
             (row.Context.Contains(query, StringComparison.OrdinalIgnoreCase) ||
              row.Candidate.Id?.Contains(query, StringComparison.OrdinalIgnoreCase) == true ||
              row.Software.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+             row.ProductNames.Any(name => aliases.TryGetValue(name, out var alias) && alias.Contains(query, StringComparison.OrdinalIgnoreCase)) ||
              row.Options.Any(option => option.ToString().Contains(query, StringComparison.OrdinalIgnoreCase)))).ToArray();
         Rules.ItemsSource = visible;
         Rules.SelectedItem = previous is not null && visible.Contains(previous) ? previous : visible.FirstOrDefault();
@@ -175,6 +357,8 @@ public partial class ReviewDefinitionsWindow : Window
     {
         AllFilter.IsChecked = true;
         Search.Clear();
+        InventoryOnly.IsChecked = false;
+        ProductFilter.SelectedIndex = 0;
         RefreshList();
     }
 
@@ -289,6 +473,10 @@ public partial class ReviewDefinitionsWindow : Window
         public string Software { get => software; set => UpdateField(ref software, value, nameof(Software)); }
         public string Minimum { get => minimum; set => UpdateField(ref minimum, value, nameof(Minimum)); }
         public string Maximum { get => maximum; set => UpdateField(ref maximum, value, nameof(Maximum)); }
+        public IEnumerable<string> ProductNames => Options.Select(option => option.Match.SoftwareName)
+            .Append(Candidate.Match.SoftwareName)
+            .OfType<string>().Where(name => !string.IsNullOrWhiteSpace(name))
+            .Distinct(StringComparer.OrdinalIgnoreCase);
         public bool HasChoices => Options.Length > 0;
         private void UpdateField(ref string current, string value, string name)
         {
@@ -334,7 +522,14 @@ public partial class ReviewDefinitionsWindow : Window
 
         private string notes = "";
         public string Notes { get => notes; set => UpdateField(ref notes, value, nameof(Notes)); }
-        public string Context => $"{Candidate.Severity} · NVD search term {Candidate.Component}";
+        public string Context => $"{Candidate.Severity} · NVD search term {Candidate.Component}\n{SuggestionStatus}";
+        private string SuggestionStatus => HasChoices
+            ? "NVD lists multiple product or version options."
+            : string.IsNullOrWhiteSpace(Candidate.Match.SoftwareName)
+                ? "No supported product suggestion. Check the source before entering details."
+                : string.IsNullOrWhiteSpace(Candidate.Match.MinVersion) && string.IsNullOrWhiteSpace(Candidate.Match.MaxVersion)
+                    ? "NVD product suggested. Confirm and enter the affected versions."
+                    : "NVD product and versions suggested. Confirm both before signing.";
         public string Label => string.IsNullOrWhiteSpace(Software) ? Candidate.Component : Software;
         public bool Complete => Guidance.Length == 0;
         public string State => Complete ? "Filled" : "Needs details";

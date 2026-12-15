@@ -4,6 +4,19 @@ Updated 2026-12-15. Start with the [GPT-6.2 Sol (specialized) handoff](#gpt-62-s
 
 For the next M5 and M7 changes, follow the [NVD review roadmap](NVD_REVIEW_ROADMAP.md). See the [product delivery plan](DELIVERY_PLAN.md) for feature coverage, milestones M0–M9, acceptance tests and recovery. The numbered engineering packages below remain the technical dependencies.
 
+## Next priority — product-based definition review
+
+Start with the 355 CVEs saved on 15 December. Only 24 have one suggested product and numeric bounds. Another 64 offer at least one bounded choice. The other 267 need investigation. The saved candidates alone cannot explain why those fields are missing.
+
+| Order | Milestone | Deliverable | Completion check |
+|---|---|---|---|
+| 1 · Next | M5 | Refresh previously downloaded IDs and keep the NVD configuration data | Account for all 355 IDs, reproduce suggestions offline and recover from a failed page |
+| 2 | M5 + M7 | Group CVEs by the products a site uses | Show the rules affected by each mapping and retain separate ranges and conditions |
+| 3 | M5 + M7 | Add affected-version data from the issuing organization | Show the source of each field and send conflicting or unsupported ranges for review |
+| 4 | M7 | Preview changes against saved inventory before signing | Compare the preview with Agent results and explain every difference on the reviewed fixtures |
+
+Use local files and test keys throughout these phases. Keep production certificate checks and physical checkout in their existing qualification tracks. Follow the [review plan](NVD_REVIEW_ROADMAP.md) for fixtures and acceptance criteria.
+
 ## Current implementation status
 
 Work packages 0, 1, the first part of 2 and a source-level slice of 3 are in progress. The SDK policy, Windows target names, CI commands and engineering bundle layout are aligned. Packaging now fails on missing executables, does not manufacture native placeholders or ingest `.env`, and labels manifests unsigned. The collector CLI has only help, version and local scan commands; it forwards the root and scan exit code without constructing daemon/hardware bootstrap. Active network, daemon/update, memory-scan, alert/report, hardware-vendor stub and agent-side Dock/NVD surfaces are excluded from the collector build. Service installation is retired and fails closed. USB preparation is non-destructive: it verifies an engineering manifest, requires Windows to report removable media, and copies into a new versioned directory.

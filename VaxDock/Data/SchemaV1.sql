@@ -101,3 +101,9 @@ CREATE TABLE IF NOT EXISTS DockSignInClosures (
     EndedAtUtc TEXT NOT NULL,
     Reason TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS VerifiedSoftwareNames (
+    ScanId TEXT NOT NULL REFERENCES Scans(ScanId) ON DELETE CASCADE,
+    DisplayName TEXT NOT NULL,
+    PRIMARY KEY (ScanId, DisplayName)
+);

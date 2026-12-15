@@ -41,7 +41,8 @@ public sealed class UsbReturnImportTests
             var visit = Assert.IsType<UsbReturnVisit>(store.FindReturnVisit(volume));
             Guid scanId = Guid.NewGuid();
             var scan = new ScanResult { ScanId = scanId.ToString("D"), Timestamp = now.UtcDateTime,
-                DeviceFingerprint = "fixture-host", EvidenceSchemaVersion = 1, ScanCompleteness = "100%" };
+                DeviceFingerprint = "fixture-host", EvidenceSchemaVersion = 1, ScanCompleteness = "100%",
+                InstalledSoftware = [new SoftwareEntry { DisplayName = "Fixture Engineering Suite" }] };
             var files = new Dictionary<string, byte[]>
             {
                 [Path.Combine("verification", "manifest.json")] = baseline,
@@ -83,6 +84,7 @@ public sealed class UsbReturnImportTests
             command.CommandText = "SELECT COUNT(*) FROM UsbReceiptArchiveActors";
             Assert.Equal(0L, command.ExecuteScalar());
             Assert.Null(store.FindRecordedReceipt(visit.Id, 1));
+            Assert.Empty(ScanRepository.ReadVerifiedSoftwareNames());
             command.CommandText = "DROP TRIGGER fail_archive";
             command.ExecuteNonQuery();
             Assert.Equal(1, UsbReturnImport.ImportReceipts(store, visit, volume, names, Read, Resolve));
@@ -100,9 +102,20 @@ public sealed class UsbReturnImportTests
             Assert.Equal(files[resultPath], store.ReadArchive(visit.Id, 1));
             command.CommandText = "SELECT EnvelopeTrust || ':' || length(RawJson) FROM Scans";
             Assert.Equal("vax2-signed-workstation:0", command.ExecuteScalar());
+            Assert.Equal("Fixture Engineering Suite", Assert.Single(ScanRepository.ReadVerifiedSoftwareNames()));
+
+            var unverified = new ScanResult
+            {
+                ScanId = Guid.NewGuid().ToString("D"),
+                Timestamp = now.UtcDateTime,
+                DeviceFingerprint = "unverified-host",
+                InstalledSoftware = [new SoftwareEntry { DisplayName = "Unverified Suite" }]
+            };
+            new ScanRepository().Upsert(unverified, "", 1, "legacy-unknown", new string('A', 64), "unverified.vax");
+            Assert.Equal("Fixture Engineering Suite", Assert.Single(ScanRepository.ReadVerifiedSoftwareNames()));
             var history = Assert.Single(new ScanRepository().GetScanHistory("fixture-host"));
             Assert.Equal(ScanRepository.ReceiptVerifiedTrust, history.EnvelopeTrust);
-            command.CommandText = "SELECT COUNT(*) FROM DockAuditEvents e JOIN DockAuditOutbox o ON o.EventId = e.EventId WHERE e.ScanId = (SELECT ScanId FROM Scans) AND o.AcknowledgedAt IS NULL";
+            command.CommandText = "SELECT COUNT(*) FROM DockAuditEvents e JOIN DockAuditOutbox o ON o.EventId = e.EventId WHERE e.ScanId = (SELECT ScanId FROM Scans WHERE DeviceId = 'fixture-host') AND o.AcknowledgedAt IS NULL";
             Assert.Equal(1L, command.ExecuteScalar());
             files[resultPath][^1] ^= 1;
             Assert.Throws<InvalidDataException>(() => UsbReturnImport.ImportReceipts(store, visit, volume, names, Read, Resolve));
