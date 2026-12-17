@@ -96,6 +96,7 @@
                     <WrapPanel><Button x:Name="UsbRegistryButton" Visibility="Collapsed" Content="USB registrations" Click="UsbRegistry_Click" HorizontalAlignment="Left" Margin="0,8,8,4"/>
                     <Button x:Name="SignOutButton" Visibility="Collapsed" Content="Sign out of Dock" Click="SignOut_Click" HorizontalAlignment="Left" Margin="0,8,8,4"/>
                     <Button x:Name="SignInHistoryButton" Visibility="Collapsed" Content="Recent sign-ins" Click="SignInHistory_Click" HorizontalAlignment="Left" Margin="0,8,8,4"/>
+                    <Button x:Name="UsbCheckoutButton" Visibility="Collapsed" Content="Check out USB" Click="UsbCheckout_Click" Margin="0,8,8,4"/>
                     <Button x:Name="CancelUsbReturnButton" Visibility="Collapsed" Content="Cancel USB return" Click="CancelUsbReturn_Click" HorizontalAlignment="Left"/>
                     </WrapPanel><TextBlock x:Name="UsbStatusText" Foreground="#FFDF4C" TextWrapping="Wrap" FontWeight="SemiBold"/>
                 </StackPanel>

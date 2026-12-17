@@ -67,10 +67,10 @@ internal static class UsbResultRetirement
                 throw new IOException("Could not open the USB result for exclusive retirement.", new Win32Exception(error));
             }
 
-            if (!GetFileInformationByHandleEx(handle, 9, out AttributeTagInfo info, (uint)Marshal.SizeOf<AttributeTagInfo>()))
+            if (!TryReadAttributes(handle, out var attributes))
                 throw new IOException("Could not inspect the opened result.", new Win32Exception(Marshal.GetLastWin32Error()));
 
-            if ((info.Attributes & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
+            if ((attributes & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
                 throw new IOException("The USB result must be a regular file.");
 
             var finalName = new StringBuilder(1024);
@@ -104,8 +104,8 @@ internal static class UsbResultRetirement
             openExisting, directoryWithoutFollowingLinks, IntPtr.Zero);
         var path = new StringBuilder(1024);
         if (handle.IsInvalid ||
-            !GetFileInformationByHandleEx(handle, 9, out AttributeTagInfo info, (uint)Marshal.SizeOf<AttributeTagInfo>()) ||
-            (info.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory ||
+            !TryReadAttributes(handle, out var attributes) ||
+            (attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory ||
             GetFinalPathNameByHandle(handle, path, (uint)path.Capacity, 1) != directory.Length ||
             !string.Equals(path.ToString(), directory, StringComparison.OrdinalIgnoreCase))
         {
@@ -121,6 +121,37 @@ internal static class UsbResultRetirement
         if (!SetFileInformationByHandle(handle, 4, ref deleteFile, 1)) // FileDispositionInfo
             throw new IOException("Windows refused to retire the opened result.", new Win32Exception(Marshal.GetLastWin32Error()));
     }
+
+    private static bool TryReadAttributes(SafeFileHandle handle, out FileAttributes attributes)
+    {
+        if (GetFileInformationByHandleEx(handle, 9, out var tagged, (uint)Marshal.SizeOf<AttributeTagInfo>()))
+        {
+            attributes = tagged.Attributes;
+            return true;
+        }
+
+        // Some filesystems, including exFAT, reject FileAttributeTagInfo.
+        if (Marshal.GetLastWin32Error() is (1 or 50 or 87) && GetFileInformationByHandle(handle, out var basic))
+        {
+            attributes = basic.Attributes;
+            return true;
+        }
+
+        attributes = default;
+        return false;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct BasicFileInformation
+    {
+        public FileAttributes Attributes;
+        public System.Runtime.InteropServices.ComTypes.FILETIME CreationTime, LastAccessTime, LastWriteTime;
+        public uint VolumeSerialNumber, FileSizeHigh, FileSizeLow, NumberOfLinks, FileIndexHigh, FileIndexLow;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetFileInformationByHandle(SafeFileHandle handle, out BasicFileInformation info);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct AttributeTagInfo

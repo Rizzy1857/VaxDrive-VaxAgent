@@ -13,6 +13,10 @@ internal static class UsbRegistrationAuthority
     internal static DateTimeOffset CheckRegistration(Guid mediaId, IUsbIssueTarget target) =>
         WithPolicy((certificates, pin, _) => Verify(certificates, pin, mediaId, target, DateTimeOffset.UtcNow));
 
+    internal static ECDsa OpenVerificationKey(DateTimeOffset now) =>
+        WithPolicy((certificates, pin, _) => Resolve(certificates, pin, now).GetECDsaPublicKey()
+            ?? throw new CryptographicException("USB registration verification key is unavailable."));
+
     private static T WithPolicy<T>(Func<IEnumerable<X509Certificate2>, string, int, T> operation)
     {
         using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
