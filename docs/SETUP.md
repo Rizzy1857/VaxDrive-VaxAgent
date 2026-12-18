@@ -92,4 +92,14 @@ Under the 64-bit machine policy `HKLM\SOFTWARE\Policies\VaxDrive\DefinitionSigni
 
 For each reviewed NVD rule, enter the vendor advisory URL and any review notes. Notes are reference material. Applicability is determined by the configured software match and inclusive version bounds. The signed pack retains the Publisher account, time, sequence and review details. Dock records the pack digest in its local sequence checkpoint.
 
-To create a local USB definitions package, choose **Install Definitions**, then **Export encrypted definitions** and select a signed JSON pack. Dock requires access to the same publisher signing key and the Agent's RSA recipient public certificate, pinned with `RecipientId` and `RecipientCertificateSha256` under the machine `Definitions` policy. Dock saves the encrypted file, inventory and inventory signature in a new folder under `%LOCALAPPDATA%\VaxDock\DefinitionExports`.
+To create a local USB definitions package, choose **Install Definitions ? Export encrypted definitions** and select a signed JSON pack. Dock requires access to the same publisher signing key and the Agent's RSA recipient public certificate, pinned with `RecipientId` and `RecipientCertificateSha256` under the machine `Definitions` policy. Dock saves the encrypted file, inventory and inventory signature in a new folder under `%LOCALAPPDATA%\VaxDock\DefinitionExports`.
+
+### Dashboard USB checkout
+
+Use **Check out USB** for one active registered drive with valid registration and signed definitions already staged. The 64-bit machine policy `HKLM\SOFTWARE\Policies\VaxDrive\UsbCheckout` requires three REG_SZ values.
+
+- `WorkstationId` is the assigned workstation GUID in hyphenated form.
+- `IssuerCertificateSha256` pins a P-256 issuer certificate in Local Machine Personal. Grant the Dock operator access to its signing key.
+- `WorkstationCertificateSha256` pins the enrolled workstation's P-256 public certificate in Local Machine Personal.
+
+Use different keys for registration, checkout issuance and workstation receipts. Dock screens the media, verifies registration and definitions, reserves the next sequence and verifies the published manifest. A visit is valid for up to 30 minutes, capped by the registration, definitions and checkout certificates. If publication stops after reservation, keep the USB at Dock for reconciliation. Existing visit files block new checkout. Use Windows to eject after a successful checkout.

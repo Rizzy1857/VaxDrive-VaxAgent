@@ -20,6 +20,17 @@ public sealed class WindowsUsbIssueTargetTests
             Assert.Throws<InvalidDataException>(() => WindowsUsbIssueTarget.VerifyLayout(volume));
             File.WriteAllBytes(Path.Combine(volume, "definitions", "definitions.enc"), [2]);
             WindowsUsbIssueTarget.VerifyLayout(volume);
+            foreach (string metadata in new[] { "System Volume Information", ".Spotlight-V100", ".fseventsd" })
+                fixture.CreateSubdirectory(metadata);
+            WindowsUsbIssueTarget.VerifyLayout(volume);
+            string unexpected = Path.Combine(volume, "unexpected.txt");
+            File.WriteAllBytes(unexpected, [0]);
+            Assert.Throws<InvalidDataException>(() => WindowsUsbIssueTarget.VerifyLayout(volume));
+            File.Delete(unexpected);
+            string nested = Path.Combine(volume, "definitions", ".fseventsd");
+            Directory.CreateDirectory(nested);
+            Assert.Throws<InvalidDataException>(() => WindowsUsbIssueTarget.VerifyLayout(volume));
+            Directory.Delete(nested);
             WindowsUsbIssueTarget.WriteNewFile(volume, "manifest.json", [3, 4]);
             WindowsUsbIssueTarget.WriteNewFile(volume, "manifest.sig", [5, 6]);
             Assert.Throws<IOException>(() => WindowsUsbIssueTarget.WriteNewFile(volume, "manifest.json", [7]));

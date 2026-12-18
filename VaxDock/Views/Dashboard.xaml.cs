@@ -22,6 +22,8 @@ public partial class Dashboard : Window
             ? Visibility.Visible : Visibility.Collapsed;
         if (App.Session.Managed && App.Session.Allows(DockPermission.ViewSignInHistory))
             SignInHistoryButton.Visibility = Visibility.Visible;
+        UsbCheckoutButton.Visibility = App.UsbPilotEnabled && App.Session.Allows(DockPermission.MaintainMedia)
+            ? Visibility.Visible : Visibility.Collapsed;
         EmployeeAccountText.Text = $"Signed in as {App.Session.Name}";
         EmployeeRolesText.Text = $"Dock roles: {App.Session.RoleSummary}";
         SignOutButton.Visibility = Visibility.Visible;
@@ -314,14 +316,16 @@ public partial class Dashboard : Window
         }
     }
 
-    private async Task CheckPilotUsbAsync()
+    private async void UsbCheckout_Click(object sender, RoutedEventArgs e) => await CheckPilotUsbAsync(checkout: true);
+
+    private async Task CheckPilotUsbAsync(bool checkout = false)
     {
         if (_closed || _usbReturnCancellation is not null)
             return;
 
         using var cancellation = new CancellationTokenSource();
         _usbReturnCancellation = cancellation;
-        ActionCards.IsEnabled = false;
+        ActionCards.IsEnabled = UsbCheckoutButton.IsEnabled = false;
         bool attemptedReturn = false;
         try
         {
@@ -348,13 +352,21 @@ public partial class Dashboard : Window
             }
             var visits = App.UsbVisits ?? throw new InvalidDataException("USB visit records are unavailable.");
             Guid? confirmedVisit = visits.FindReturnVisit(media.VolumePath)?.Id;
+            if (checkout && confirmedVisit is not null)
+            {
+                UsbStatusText.Text = "This USB has an open visit. Use Update USB to reconcile it before checkout.";
+                return;
+            }
+            Guid? workstation = checkout ? UsbCheckout.ConfiguredWorkstation() : null;
             var pending = visits.PendingCleanup(media.VolumePath);
             UsbClosureCheckpoint? closure = pending.Count == 0 ? visits.FindClosureCheckpoint(media.VolumePath) : null;
             if (pending.Any(item => item.VisitId != confirmedVisit) ||
                 (closure is not null && closure.VisitId != confirmedVisit))
                 throw new InvalidDataException("The visit changed. Review the USB again.");
 
-            string prompt = confirmedVisit is null
+            string prompt = checkout
+                ? $"Check out {media.Root} to workstation {workstation:D}? Dock will screen the drive and verify the registration and definitions before writing a signed visit valid for up to 30 minutes."
+                : confirmedVisit is null
                 ? $"No open visit for {media.Root}. Verify registration, layout and signed definitions after screening?\n\nYes saves the verified sequence on this Dock and blocks older definitions. Choose No for screening only. Neither option writes to the USB or issues a visit."
                 : closure is not null
                 ? $"Close visit {closure.VisitId:N}? Confirm all expected results are accounted for by its {closure.Sequence} archived and retired result(s). Dock will screen the drive and recheck the returned receipts."
@@ -365,11 +377,12 @@ public partial class Dashboard : Window
                 prompt += $"\n\nContinue as {session.Name}?";
 
             var confirmation = MessageBox.Show(this, prompt,
-                "Update USB", confirmedVisit is null ? MessageBoxButton.YesNoCancel : MessageBoxButton.OKCancel,
+                checkout ? "Check out USB" : "Update USB", !checkout && confirmedVisit is null ? MessageBoxButton.YesNoCancel : MessageBoxButton.OKCancel,
                 MessageBoxImage.Question, MessageBoxResult.Cancel);
             if (confirmation is not (MessageBoxResult.OK or MessageBoxResult.Yes or MessageBoxResult.No))
                 return;
-            Guid? checkMediaId = confirmation == MessageBoxResult.Yes ? registry.ActiveMediaId(media.VolumePath) : null;
+            Guid? checkMediaId = checkout || confirmation == MessageBoxResult.Yes ? registry.ActiveMediaId(media.VolumePath) : null;
+            VaxDrive.Shared.Usb.UsbIssue? issued = null;
             DateTimeOffset? registrationExpiry = null;
             UsbDefinitionInventory? inventory = null;
 
@@ -395,6 +408,12 @@ public partial class Dashboard : Window
                 session.ConfirmMediaAccess();
                 if (CheckAuthorization() is { } blocked)
                     throw new UnauthorizedAccessException(blocked);
+                if (workstation is Guid confirmedWorkstation && checkMediaId is Guid checkoutMediaId)
+                {
+                    issued = UsbCheckout.Issue(visits, new WindowsUsbIssueTarget(media), checkoutMediaId,
+                        confirmedWorkstation, session, token);
+                    return;
+                }
                 archived = UsbReturnImport.Import(visits, media, confirmedVisit, token, closure);
                 if (checkMediaId is Guid mediaId)
                 {
@@ -416,6 +435,11 @@ public partial class Dashboard : Window
                     retired++;
                 }
             }, token), cancellation.Token, CheckAuthorization);
+            if (issued is not null && failure is null)
+            {
+                UsbStatusText.Text = $"Visit {issued.VisitId:N} issued to workstation {issued.WorkstationId:D}. Expires {issued.ExpiresAt:u}. Use Windows to safely eject.";
+                return;
+            }
             cancellation.Token.ThrowIfCancellationRequested();
             if (failure is null && registry?.StatusFor(media.VolumePath) != "Active")
                 failure = "USB registration changed during the scan.";
@@ -440,7 +464,7 @@ public partial class Dashboard : Window
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
             if (!_closed)
-                UsbStatusText.Text = "USB return canceled. Run Update USB again to review remaining work.";
+                UsbStatusText.Text = "USB operation canceled. Check the current visit status before retrying.";
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException or System.Security.Cryptography.CryptographicException or System.Text.Json.JsonException or System.Security.SecurityException)
         {
@@ -453,7 +477,7 @@ public partial class Dashboard : Window
             {
                 CancelUsbReturnButton.Visibility = Visibility.Collapsed;
                 CancelUsbReturnButton.IsEnabled = true;
-                ActionCards.IsEnabled = true;
+                ActionCards.IsEnabled = UsbCheckoutButton.IsEnabled = true;
                 if (attemptedReturn)
                     RefreshData();
             }

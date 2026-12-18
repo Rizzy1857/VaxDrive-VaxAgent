@@ -144,6 +144,16 @@ internal sealed class UsbVisitStore
             throw new InvalidDataException("Definition sequence is older than Dock's checkpoint or conflicts with an accepted inventory.");
     }
 
+    internal long NextIssueSequence(Guid mediaId)
+    {
+        _session.ConfirmMediaAccess();
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COALESCE(MAX(IssueSequence), 0) FROM UsbVisits WHERE MediaId = @media";
+        command.Parameters.AddWithValue("@media", mediaId.ToString("N"));
+        return checked((long)command.ExecuteScalar()! + 1);
+    }
+
     internal UsbIssue Reserve(string registrationId, Guid workstationId, byte[] payload, byte[] signature,
         ECDsa trustedIssuer, ECDsa enrolledWorkstationKey, DateTimeOffset now)
     {

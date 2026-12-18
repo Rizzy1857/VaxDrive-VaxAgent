@@ -17,7 +17,7 @@ internal sealed class WindowsUsbIssueTarget(DockMedia media) : IUsbIssueTarget
 
     internal static void VerifyLayout(string root)
     {
-        CheckEntries(root, true, ["identity", "definitions", "verification", "results"]);
+        CheckRootEntries(root);
         CheckEntries(Path.Combine(root, "identity"), false, ["registration.cert"]);
         CheckDefinitions(root);
         CheckEntries(Path.Combine(root, "verification"), false, [], ["manifest.json", "manifest.sig"]);
@@ -45,6 +45,10 @@ internal sealed class WindowsUsbIssueTarget(DockMedia media) : IUsbIssueTarget
         return UsbDefinitionInventory.Verify(new TrustedDefinitionPackLoader(), Read("inventory.json"),
             Read("inventory.json.sig.json"), database, now);
     }
+
+    private static void CheckRootEntries(string path) =>
+        CheckEntries(path, true, ["identity", "definitions", "verification", "results"],
+            ["System Volume Information", ".Spotlight-V100", ".fseventsd"]);
 
     private static void CheckEntries(string path, bool directories, string[] required, string[]? optional = null)
     {
@@ -116,7 +120,7 @@ internal sealed class WindowsUsbIssueTarget(DockMedia media) : IUsbIssueTarget
     {
         if (!DockMedia.IsOnlyCandidate(media, DockMedia.FindAll()) || !media.IsPresent())
             throw new IOException("The selected USB changed.");
-        CheckEntries(VolumePath, true, ["identity", "definitions", "verification", "results"]);
+        CheckRootEntries(VolumePath);
         CheckEntries(Path.Combine(VolumePath, "identity"), false, []);
         CheckDefinitions(VolumePath);
         CheckEntries(Path.Combine(VolumePath, "verification"), false, []);
