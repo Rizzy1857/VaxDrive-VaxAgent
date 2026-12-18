@@ -1,10 +1,24 @@
 # Implementation handoff and remediation roadmap
 
-Updated 2026-12-15. Start with the [GPT-6.2 Sol (specialized) handoff](#gpt-62-sol-specialized-handoff). The registered USB pilot is in development. Field qualification is open. Use [audit IDs](SECURITY_AUDIT.md) to trace changes and [product scope](PRODUCT_DIRECTION.md) to resolve scope questions.
+Updated 2026-12-18. Start with the [GPT-6.2 Sol (specialized) handoff](#gpt-62-sol-specialized-handoff). The registered USB pilot is in development. Field qualification is open. Use [audit IDs](SECURITY_AUDIT.md) to trace changes and [product scope](PRODUCT_DIRECTION.md) to resolve scope questions.
 
 For the next M5 and M7 changes, follow the [NVD review roadmap](NVD_REVIEW_ROADMAP.md). See the [product delivery plan](DELIVERY_PLAN.md) for feature coverage, milestones M0–M9, acceptance tests and recovery. The numbered engineering packages below remain the technical dependencies.
 
-## Next priority — product-based definition review
+## USB security priorities from the December meeting
+
+The signed checkout introduced in `b11ad3e` is a separate dashboard action. **Update USB** handles screening, package checks and return processing. **Check out USB** reserves a visit and publishes the signed authorization for the configured workstation. Windows currently handles safe removal.
+
+| Order | Deliverable | Acceptance evidence |
+|---|---|---|
+| 1 | Scanner feedback and incident details | Initial dashboard progress shows each configured scanner during pilot operations. Next, collect bounded scanner findings, including relative path, threat name, engine, time, action and severity when available. Preserve distinct outcomes for detection, unavailable scanner, cancellation, media replacement and incomplete inspection. Test localized output, duplicate findings and missing details. |
+| 2 | Isolate suspected media and files | Persist a quarantine hold on detected media across restart. Block checkout and preparation, alert an administrator and preserve evidence. Use approved antivirus quarantine for affected files, record the actual outcome and require a clean rescan plus authorized release. Test failed isolation and false-positive review using safe fixtures. Scanner errors block the operation pending retry. |
+| 3 | Administrator-defined expiry | Dock reads DurationMinutes and signs the earliest applicable expiry. Next enforce it in the field launcher before every scan, show remaining time, warn before expiry and require Dock reissue afterward. Test the exact deadline, stale policy, clock rollback and recovery of late returns. Keep overdue visits visible until reconciled. |
+| 4 | One random access code per visit | Bind authorization to the employee, media and visit. Use a reviewed cryptographic design, secure randomness and protected key storage. Deliver the code once through the authorized operator flow before eject. Exclude plaintext codes from storage, logs and reports. Test incorrect codes, retry limits, expired visits, reissue and administrator recovery. |
+| 5 | Simplify the employee view | Show assigned USB, scan status, checkout, return, remaining time and personal visit history. Keep detailed incident handling, policy, registration and publishing behind their respective role checks. Test both visibility and direct service access. |
+
+**Enforcement boundary.** A signed deadline can restrict new assessments when checked by a trusted launcher. Whole-drive denial in Explorer after a disconnected deadline requires separately qualified device or endpoint enforcement and trustworthy time. Validate unplugged expiry, reconnect on another machine, already-open files and late evidence recovery before promising that capability. Preserve recoverable results on expiry. Keep AutoRun and AutoPlay disabled by host policy.
+
+## Product-based definition review
 
 Start with the 355 CVEs saved on 15 December. Only 24 have one suggested product and numeric bounds. Another 64 offer at least one bounded choice. The other 267 need investigation. The saved candidates alone cannot explain why those fields are missing.
 

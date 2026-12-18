@@ -6,7 +6,8 @@
 
 1. Enroll the removable drive in Dock. Prepare the required directory layout and encrypted definitions, then provision the selected registration certificate as described in [setup](SETUP.md#pilot-usb-registration-certificates).
 2. Select **Update USB**. For media without an open visit, choose **Yes** to screen and verify or **No** for screening only. Read the result before removing the drive. Verification alone does not issue a visit or confirm Windows ejection.
-3. For an existing reserved visit, confirm the account and operation shown. Dock checks the returned receipts and archives the evidence. Review any pending cleanup and confirm closure only when all expected results are accounted for.
+3. To issue a visit, use **Check out USB** and confirm the assigned workstation and configured time limit. Verify the reported UTC expiry and use Windows safe removal. If publication fails after reservation, keep the drive at Dock for reconciliation.
+4. For an existing reserved visit, confirm the account and operation shown. Dock checks the returned receipts and archives the evidence. Review any pending cleanup and confirm closure only when all expected results are accounted for.
 
 Before a pilot, engineering must supply the exact qualified artifact, supported host matrix, authorized collection profile, enrolled media/keys, recovery plan and completed [release gates](HardeningChecklist.md). The plant owner approves the execution window, privileges and stop conditions. Never bypass endpoint execution policy with HID emulation or install a service to make a portable collector run.
 

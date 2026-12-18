@@ -329,6 +329,7 @@ public partial class Dashboard : Window
         bool attemptedReturn = false;
         try
         {
+            UsbScanDetails.Text = string.Empty;
             DockSession session = App.Session;
             session.ConfirmMediaAccess();
             DockMedia[] candidates = DockMedia.FindAll().Take(2).ToArray();
@@ -357,7 +358,7 @@ public partial class Dashboard : Window
                 UsbStatusText.Text = "This USB has an open visit. Use Update USB to reconcile it before checkout.";
                 return;
             }
-            Guid? workstation = checkout ? UsbCheckout.ConfiguredWorkstation() : null;
+            var checkoutPolicy = checkout ? UsbCheckout.ReadPolicy() : null;
             var pending = visits.PendingCleanup(media.VolumePath);
             UsbClosureCheckpoint? closure = pending.Count == 0 ? visits.FindClosureCheckpoint(media.VolumePath) : null;
             if (pending.Any(item => item.VisitId != confirmedVisit) ||
@@ -365,7 +366,7 @@ public partial class Dashboard : Window
                 throw new InvalidDataException("The visit changed. Review the USB again.");
 
             string prompt = checkout
-                ? $"Check out {media.Root} to workstation {workstation:D}? Dock will screen the drive and verify the registration and definitions before writing a signed visit valid for up to 30 minutes."
+                ? $"Check out {media.Root} to workstation {checkoutPolicy!.WorkstationId:D}? Dock will screen the drive and verify the registration and definitions before writing a signed visit valid for up to {checkoutPolicy.DurationMinutes} minutes."
                 : confirmedVisit is null
                 ? $"No open visit for {media.Root}. Verify registration, layout and signed definitions after screening?\n\nYes saves the verified sequence on this Dock and blocks older definitions. Choose No for screening only. Neither option writes to the USB or issues a visit."
                 : closure is not null
@@ -388,6 +389,13 @@ public partial class Dashboard : Window
 
             cancellation.Token.ThrowIfCancellationRequested();
             CancelUsbReturnButton.Visibility = Visibility.Visible;
+            UsbScanProgress.Visibility = Visibility.Visible;
+            UsbScanDetails.Text = string.Empty;
+            var progress = new Progress<string>(message =>
+            {
+                if (!_closed && _usbReturnCancellation == cancellation)
+                    UsbScanDetails.Text += message + Environment.NewLine;
+            });
             UsbStatusText.Text = $"USB pilot check pending scan by {App.UsbGate.ScannerNames}.";
             int retired = 0;
             int archived = 0;
@@ -408,10 +416,10 @@ public partial class Dashboard : Window
                 session.ConfirmMediaAccess();
                 if (CheckAuthorization() is { } blocked)
                     throw new UnauthorizedAccessException(blocked);
-                if (workstation is Guid confirmedWorkstation && checkMediaId is Guid checkoutMediaId)
+                if (checkoutPolicy is not null && checkMediaId is Guid checkoutMediaId)
                 {
                     issued = UsbCheckout.Issue(visits, new WindowsUsbIssueTarget(media), checkoutMediaId,
-                        confirmedWorkstation, session, token);
+                        checkoutPolicy, session, token);
                     return;
                 }
                 archived = UsbReturnImport.Import(visits, media, confirmedVisit, token, closure);
@@ -434,7 +442,7 @@ public partial class Dashboard : Window
                     UsbResultRetirement.Retire(visits, media, item);
                     retired++;
                 }
-            }, token), cancellation.Token, CheckAuthorization);
+            }, token), cancellation.Token, CheckAuthorization, progress);
             if (issued is not null && failure is null)
             {
                 UsbStatusText.Text = $"Visit {issued.VisitId:N} issued to workstation {issued.WorkstationId:D}. Expires {issued.ExpiresAt:u}. Use Windows to safely eject.";
@@ -475,6 +483,7 @@ public partial class Dashboard : Window
             _usbReturnCancellation = null;
             if (!_closed)
             {
+                UsbScanProgress.Visibility = Visibility.Collapsed;
                 CancelUsbReturnButton.Visibility = Visibility.Collapsed;
                 CancelUsbReturnButton.IsEnabled = true;
                 ActionCards.IsEnabled = UsbCheckoutButton.IsEnabled = true;

@@ -9,18 +9,23 @@ namespace VaxDrive.VaxDock.Services;
 
 internal static class UsbCheckout
 {
-    private sealed record Policy(Guid WorkstationId, string IssuerPin, string WorkstationPin);
+    internal sealed record Policy(Guid WorkstationId, string IssuerPin, string WorkstationPin, int DurationMinutes);
 
-    internal static Guid ConfiguredWorkstation() => ReadPolicy().WorkstationId;
+    internal static int ParseDuration(object? value) => value switch
+    {
+        null => 30,
+        int minutes when minutes > 0 => minutes,
+        _ => throw new InvalidDataException("DurationMinutes must be a positive DWORD within the signed integer range.")
+    };
 
     internal static UsbIssue Issue(UsbVisitStore visits, WindowsUsbIssueTarget target, Guid mediaId,
-        Guid confirmedWorkstation, DockSession session, CancellationToken token)
+        Policy confirmedPolicy, DockSession session, CancellationToken token)
     {
         session.ConfirmMediaAccess();
         token.ThrowIfCancellationRequested();
         var policy = ReadPolicy();
-        if (policy.WorkstationId != confirmedWorkstation)
-            throw new InvalidDataException("The assigned workstation changed. Start checkout again.");
+        if (policy != confirmedPolicy)
+            throw new InvalidDataException("The checkout policy changed. Start checkout again.");
 
         using var store = new X509Store(StoreName.My, StoreLocation.LocalMachine);
         store.Open(OpenFlags.ReadOnly | OpenFlags.OpenExistingOnly);
@@ -42,7 +47,7 @@ internal static class UsbCheckout
 
             var registrationExpiry = UsbRegistrationAuthority.CheckRegistration(mediaId, target);
             var inventory = target.VerifyDefinitions(now);
-            var expires = new[] { now.AddMinutes(30), registrationExpiry, inventory.ExpiresAt,
+            var expires = new[] { now.AddMinutes(policy.DurationMinutes), registrationExpiry, inventory.ExpiresAt,
                 new DateTimeOffset(issuerCertificate.NotAfter.ToUniversalTime()),
                 new DateTimeOffset(workstationCertificate.NotAfter.ToUniversalTime()) }.Min();
             if (expires <= DateTimeOffset.UtcNow)
@@ -74,7 +79,7 @@ internal static class UsbCheckout
         }
     }
 
-    private static Policy ReadPolicy()
+    internal static Policy ReadPolicy()
     {
         using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
         using var key = machine.OpenSubKey(@"SOFTWARE\Policies\VaxDrive\UsbCheckout");
@@ -83,7 +88,7 @@ internal static class UsbCheckout
             key.GetValue("WorkstationCertificateSha256") is not string worker ||
             !IsPin(issuer) || !IsPin(worker))
             throw new CryptographicException("USB checkout policy requires a workstation ID and pinned issuer and workstation certificates.");
-        return new Policy(workstation, issuer, worker);
+        return new Policy(workstation, issuer, worker, ParseDuration(key.GetValue("DurationMinutes")));
     }
 
     private static bool IsPin(string value) => value.Length == 64 && value.All(char.IsAsciiHexDigit);

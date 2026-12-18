@@ -1,5 +1,7 @@
 # VaxDrive
 
+**18 December update.** Use **Check out USB** to issue a signed visit. The administrator can set its maximum duration, and the pilot dashboard reports scanner progress. See the [USB security roadmap](docs/ROADMAP.md#usb-security-priorities-from-the-december-meeting) for access codes, offline expiry, quarantine and employee screens.
+
 Portable evidence collection and offline assessment for Windows OT assets.
 
 **Engineering build, 15 December 2026.** Dock supports Windows role checks, reviewed definition publishing, encrypted definition export, and verified returns for reserved USB visits. Physical USB qualification and a Windows end-to-end run remain open. See the [current workflow and verification results](docs/DELIVERY_PLAN.md#december-15-implementation-and-verification).

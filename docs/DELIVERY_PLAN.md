@@ -1,5 +1,7 @@
 # VaxDrive delivery plan
 
+**18 December update.** Use **Check out USB** to issue a signed visit. The administrator can set its maximum duration, and the pilot dashboard reports scanner progress. See the [USB security roadmap](ROADMAP.md#usb-security-priorities-from-the-december-meeting) for access codes, offline expiry, quarantine and employee screens.
+
 Original plan dated 14 December 2026. The status below reflects commit `e1ae842`.
 
 **First deliverable:** demonstrate one employee checking out a simulated USB, returning it offline, authenticating again and retrieving a verified assessment. Repeat with a failed import and prove that the original evidence survives. Use synthetic data and test keys only.
