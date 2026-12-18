@@ -2,7 +2,7 @@
 
 Portable evidence collection and offline assessment for Windows OT assets.
 
-**Status: prototype under security remediation.** The September 2026 source review found release-blocking trust, assessment-quality, and operational-safety gaps. Previous “production hardened”, “pen-tested”, and “zero drawbacks” labels were not supported by the reviewed evidence. The first remediation work narrows the compiled collector and makes build artifacts honest; the trust and assessment defects remain open.
+**Engineering build, 15 December 2026.** Dock supports Windows role checks, reviewed definition publishing, encrypted definition export, and verified returns for reserved USB visits. Physical USB qualification and a Windows end-to-end run remain open. See the [current workflow and verification results](docs/DELIVERY_PLAN.md#december-15-implementation-and-verification).
 
 ## Product purpose
 
@@ -29,7 +29,7 @@ The current projects target `net10.0-windows`. Legacy XP/Windows 7 support is no
 
 ## Current limitations
 
-The compiled baseline includes host inventory checks, AES-GCM/HMAC result handling, SQLite import, WPF triage, and NVD retrieval in Dock. Schema v2 retains installed software, services, scheduled tasks and explicit module outcomes. Assessment depends on validated publisher-signed definitions, and Dock saves NVD downloads as candidates for review. VAX2 records recipient-only provenance. Workstation-origin verification, protected Dock storage and the full USB custody workflow remain open. Deferred enterprise source remains in the repository but is excluded from the collector artifact.
+The compiled baseline includes host inventory checks, AES-GCM/HMAC result handling, SQLite import, WPF triage, and NVD retrieval in Dock. Schema v2 retains installed software, services, scheduled tasks and explicit module outcomes. Assessment depends on validated publisher-signed definitions, and Dock saves NVD downloads as candidates for review. Ordinary VAX2 import records recipient-only provenance. For a reserved visit, Dock also verifies the signed workstation receipt and archives the matching encrypted result before cleanup. Full database protection and the complete field workflow still require qualification. Deferred enterprise source remains in the repository but is excluded from the collector artifact.
 
 A valid cryptographic tag proves possession of a key, not that a compromised host reported truthful evidence. Read-only queries can still burden a fragile endpoint. No clean bill of health, firmware integrity guarantee, or malware-free claim should be inferred from a scan.
 

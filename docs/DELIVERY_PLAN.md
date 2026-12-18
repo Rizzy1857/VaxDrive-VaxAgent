@@ -1,12 +1,26 @@
 # VaxDrive delivery plan
 
-14 December 2026 · Source baseline `5a04678` · Proposed work, no field approval
+Original plan dated 14 December 2026. The status below reflects commit `e1ae842`.
 
 **First deliverable:** demonstrate one employee checking out a simulated USB, returning it offline, authenticating again and retrieving a verified assessment. Repeat with a failed import and prove that the original evidence survives. Use synthetic data and test keys only.
 
 This plan covers the feature inventory discussed on 14 December. The [engineering roadmap](ROADMAP.md) owns technical packages 0–6 and audit dependencies. [ADR-001](ADR-001-TRUST-AND-MIGRATION.md) governs key separation and migration. The [security audit](SECURITY_AUDIT.md) and [release checklist](HardeningChecklist.md) remain release gates. A simulation can demonstrate workflow behavior only.
 
-## Starting point and ownership
+## December 15 implementation and verification
+
+| Workflow | Current behavior |
+|---|---|
+| Dock access | Release requires configured Windows role policy. The operator confirms the account before the database opens. Dock records managed sign-ins and session closures locally. |
+| Vulnerability rules | Dock supports NVD candidate review, product filtering and suggestions. An authorized publisher reviews applicability and vendor references, signs the selected rules, and can export an encrypted USB definition package. |
+| USB preparation | Dock can provision the registration certificate and verify the encrypted definition inventory. Update USB explicitly reports whether it only screened the drive or also verified the package. A successful check on a drive with no open visit leaves it unissued. |
+| Evidence return | For a reserved visit, Dock verifies signed receipts against returned results, stores the encrypted archive, records cleanup and reconciles closure. The audit outbox stores events locally. |
+| Field qualification | Physical removal, safe ejection, Windows deployment and a complete operator checkout-to-return drill still need evidence from the target environment. |
+
+On 15 December the Release solution compiled on arm64 macOS with .NET SDK 10.0.405, 41 warnings and zero errors. Agent help and version ran successfully and all 43 Agent tests passed. The normal Dock test host and dashboard require Windows Desktop. A diagnostic copy of the Dock tests using the Mac runtime passed 70 of 73 tests. Two USB tests required Windows kernel APIs and one review workflow test required COM. These results cover the checkout above. Run the standard suite on Windows for acceptance.
+
+## Original planning baseline and ownership
+
+The table and milestone checklists below preserve the original scope and sequencing. Use the dated status above for current implementation.
 
 | Inventory | Existing capability to preserve and retest | Work remaining | Milestone |
 |---|---|---|---|
