@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.IO;
 using VaxDrive.Shared.Definitions;
+using VaxDrive.Shared.Usb;
 using VaxDrive.VaxDock.Services;
 using System.Windows;
 using System.Windows.Input;
@@ -24,6 +25,14 @@ public partial class Dashboard : Window
             SignInHistoryButton.Visibility = Visibility.Visible;
         UsbCheckoutButton.Visibility = App.UsbPilotEnabled && App.Session.Allows(DockPermission.MaintainMedia)
             ? Visibility.Visible : Visibility.Collapsed;
+        if (!App.Session.Allows(DockPermission.Intelligence))
+            ApiSettings.Visibility = Visibility.Collapsed;
+        if (!App.Session.Allows(DockPermission.Review))
+        {
+            DeviceFilters.Visibility = DevicesGrid.Visibility = RiskSummary.Visibility = Visibility.Collapsed;
+            ActionCards.Visibility = Visibility.Collapsed;
+            EmployeeUpdate.Visibility = UsbCheckoutButton.Visibility;
+        }
         EmployeeAccountText.Text = $"Signed in as {App.Session.Name}";
         EmployeeRolesText.Text = $"Dock roles: {App.Session.RoleSummary}";
         SignOutButton.Visibility = Visibility.Visible;
@@ -316,6 +325,8 @@ public partial class Dashboard : Window
         }
     }
 
+    private async void EmployeeUpdate_Click(object sender, RoutedEventArgs e) => await CheckPilotUsbAsync();
+
     private async void UsbCheckout_Click(object sender, RoutedEventArgs e) => await CheckPilotUsbAsync(checkout: true);
 
     private async Task CheckPilotUsbAsync(bool checkout = false)
@@ -368,12 +379,14 @@ public partial class Dashboard : Window
             string prompt = checkout
                 ? $"Check out {media.Root} to workstation {checkoutPolicy!.WorkstationId:D}? Dock will screen the drive and verify the registration and definitions before writing a signed visit valid for up to {checkoutPolicy.DurationMinutes} minutes."
                 : confirmedVisit is null
-                ? $"No open visit for {media.Root}. Verify registration, layout and signed definitions after screening?\n\nYes saves the verified sequence on this Dock and blocks older definitions. Choose No for screening only. Neither option writes to the USB or issues a visit."
+                ? $"No open visit for {media.Root}. Verify registration, layout and signed definitions after screening?\n\nYes saves the verified sequence on this Dock and blocks older definitions. Choose No for screening only. Neither option issues a visit. Managed antivirus isolation may remove detected files."
                 : closure is not null
                 ? $"Close visit {closure.VisitId:N}? Confirm all expected results are accounted for by its {closure.Sequence} archived and retired result(s). Dock will screen the drive and recheck the returned receipts."
                 : pending.Count == 0
                 ? $"Scan {media.Root} and archive verified evidence for visit {confirmedVisit:N}?"
                 : $"Scan {media.Root} for visit {confirmedVisit:N}, archive verified evidence, and retire {pending.Count} previously archived result file(s)?";
+            if (checkout || confirmedVisit is not null)
+                prompt += "\n\nManaged antivirus isolation may remove detected files.";
             if (session.Managed)
                 prompt += $"\n\nContinue as {session.Name}?";
 
@@ -397,6 +410,7 @@ public partial class Dashboard : Window
                     UsbScanDetails.Text += message + Environment.NewLine;
             });
             UsbStatusText.Text = $"USB pilot check pending scan by {App.UsbGate.ScannerNames}.";
+            string? accessCode = null;
             int retired = 0;
             int archived = 0;
             string? CheckAuthorization()
@@ -419,7 +433,7 @@ public partial class Dashboard : Window
                 if (checkoutPolicy is not null && checkMediaId is Guid checkoutMediaId)
                 {
                     issued = UsbCheckout.Issue(visits, new WindowsUsbIssueTarget(media), checkoutMediaId,
-                        checkoutPolicy, session, token);
+                        checkoutPolicy, session, token, out accessCode);
                     return;
                 }
                 archived = UsbReturnImport.Import(visits, media, confirmedVisit, token, closure);
@@ -442,10 +456,15 @@ public partial class Dashboard : Window
                     UsbResultRetirement.Retire(visits, media, item);
                     retired++;
                 }
-            }, token), cancellation.Token, CheckAuthorization, progress);
+            }, token), cancellation.Token, CheckAuthorization, progress, registry.RecordIsolation);
             if (issued is not null && failure is null)
             {
-                UsbStatusText.Text = $"Visit {issued.VisitId:N} issued to workstation {issued.WorkstationId:D}. Expires {issued.ExpiresAt:u}. Use Windows to safely eject.";
+                if (!_closed)
+                    MessageBox.Show(this, $"Record this visit code now. It appears once.\n\n{accessCode}\n\nExpires {issued.ExpiresAt:u}. Press OK to request ejection.",
+                        "USB visit code", MessageBoxButton.OK, MessageBoxImage.Information);
+                accessCode = null;
+                UsbStatusText.Text = $"Visit {issued.VisitId:N} issued to workstation {issued.WorkstationId:D}. Expires {issued.ExpiresAt:u}.";
+                await EjectAsync(media);
                 return;
             }
             cancellation.Token.ThrowIfCancellationRequested();
@@ -457,13 +476,17 @@ public partial class Dashboard : Window
                 UsbStatusText.Text = $"Screening passed. Registration expires {expiry:u}. Verified definitions {inventory.PackVersion}, sequence {inventory.Sequence}. No visit issued.";
                 return;
             }
+            if (failure is not null)
+                UsbScanDetails.Text = failure;
             UsbStatusText.Text = failure is null
                 ? confirmedVisit is null
                     ? $"{App.UsbGate.ScannerNames} reported no detections. Screening only. No visit issued."
                     : closure is not null
                     ? $"Visit {closure.VisitId:N} closed. The cleared reservation is available for a future issue."
                     : $"{App.UsbGate.ScannerNames} reported no detections. Archived {archived} new result file(s) and recorded retirement for {retired}."
-                : $"USB pilot check blocked. {failure}";
+                : "USB blocked. Review the scanner details above.";
+            if (failure is null && closure is not null && confirmedVisit is not null)
+                await EjectAsync(media);
         }
         catch (VaxDrive.Shared.Definitions.DefinitionPackValidationException ex)
         {
@@ -491,6 +514,18 @@ public partial class Dashboard : Window
                     RefreshData();
             }
         }
+    }
+
+    private async Task EjectAsync(DockMedia media)
+    {
+        if (_closed) return;
+        CancelUsbReturnButton.Visibility = Visibility.Collapsed;
+        UsbScanDetails.Text = "Requesting safe removal. Keep the USB connected…";
+        string result = await Task.Run(() => UsbEjection.Request(media.Root, media.VolumePath));
+        if (_closed) return;
+        UsbScanDetails.Text = result;
+        MessageBox.Show(this, result, "USB removal", MessageBoxButton.OK,
+            result == UsbEjection.Success ? MessageBoxImage.Information : MessageBoxImage.Warning);
     }
 
     private void CancelUsbReturn_Click(object sender, RoutedEventArgs e)

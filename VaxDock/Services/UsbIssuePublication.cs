@@ -52,6 +52,9 @@ internal static class UsbIssuePublication
                 throw new InvalidDataException("The issue is outside its validity window.");
             byte[] registration = target.ReadRegistration();
             SignedUsbRecords.VerifyRegistration(registration, registrationAuthority, mediaId, volume, now, issue.ExpiresAt);
+            if (issue.RegistrationDigest is not null &&
+                issue.RegistrationDigest != Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(registration)))
+                throw new InvalidDataException("The registration changed during checkout.");
             confirmedRegistration ??= registration.ToArray();
             if (!registration.AsSpan().SequenceEqual(confirmedRegistration))
                 throw new InvalidDataException("Registration changed during publication.");

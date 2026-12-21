@@ -80,6 +80,8 @@ public partial class App : Application
         if (UsbPilotEnabled)
         {
             UsbRegistrations = new UsbRegistry(dbPath, Session);
+            UsbGate.RecordDetection = UsbRegistrations.Hold;
+            UsbGate.ConfigureClamIsolation(UsbRegistrations);
             UsbVisits = new UsbVisitStore(dbPath, Session);
         }
 

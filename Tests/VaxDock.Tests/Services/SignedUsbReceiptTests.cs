@@ -10,6 +10,26 @@ namespace VaxDock.Tests.Services;
 public sealed class SignedUsbReceiptTests
 {
     [Fact]
+    public void VisitAccessIsBoundToSignedDeadlineAndVisit()
+    {
+        using var issuer = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var worker = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var now = DateTimeOffset.UtcNow;
+        var id = Guid.NewGuid();
+        string code = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+        var issue = new UsbIssue(2, Guid.NewGuid(), id, 1, now, now.AddMinutes(1), "test",
+            new UsbFile("definitions.enc", 1, Convert.ToHexString(SHA256.HashData([1]))),
+            Guid.NewGuid(), SignedUsbRecords.KeyDigest(worker), SignedUsbRecords.AccessDigest(id, code));
+        var signed = SignedUsbRecords.SignIssue(issue, issuer, now);
+        var verified = SignedUsbRecords.VerifyIssue(signed.Payload, signed.Signature, issuer, issue.MediaId, 1, now);
+        Assert.True(SignedUsbRecords.AcceptsCode(verified, code));
+        Assert.False(SignedUsbRecords.AcceptsCode(verified, new string('0', 32)));
+        Assert.False(SignedUsbRecords.AcceptsCode(verified with { VisitId = Guid.NewGuid() }, code));
+        Assert.Throws<InvalidDataException>(() => SignedUsbRecords.VerifyIssue(signed.Payload, signed.Signature,
+            issuer, issue.MediaId, 1, issue.ExpiresAt));
+    }
+
+    [Fact]
     public void ReceiptBindsResultToTrustedWorkstationAndVisitCheckpoint()
     {
         using RSA recipient = RSA.Create(3072);

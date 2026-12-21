@@ -3,12 +3,46 @@ using System.IO;
 using System.Security.Cryptography;
 using VaxDrive.Models;
 using VaxDrive.VaxAgent.Output;
+using VaxDrive.Shared.Evidence;
+using VaxDrive.Shared.Usb;
 using Xunit;
 
 namespace VaxDrive.VaxAgent.Tests.Output;
 
 public sealed class VaxFileWriterTests
 {
+    [Fact]
+    public void FieldVisitWritesVerifiableReceiptAndBlocksSecondResult()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var results = root.CreateSubdirectory("results").FullName;
+            var verification = root.CreateSubdirectory("verification");
+            using var issuer = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            using var worker = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            using var recipient = new Vax2RecipientKey(Guid.NewGuid(), RSA.Create(3072));
+            var now = DateTimeOffset.UtcNow;
+            var station = Guid.NewGuid();
+            var issue = new UsbIssue(2, Guid.NewGuid(), Guid.NewGuid(), 1, now, now.AddMinutes(10), "demo",
+                new UsbFile("definitions.enc", 1, Convert.ToHexString(SHA256.HashData([1]))),
+                station, SignedUsbRecords.KeyDigest(worker));
+            var signed = SignedUsbRecords.SignIssue(issue, issuer, now);
+            File.WriteAllBytes(Path.Combine(verification.FullName, "manifest.json"), signed.Payload);
+            using var visit = new FieldVisit(issue, signed.Payload, worker);
+            var scan = new ScanResult();
+            visit.Save(scan, results, recipient, SHA256.HashData([1]));
+            string prefix = Path.Combine(results, Guid.Parse(scan.ScanId).ToString("N"));
+            var receipt = SignedUsbRecords.VerifyReceiptAndResult(File.ReadAllBytes(prefix + ".receipt.json"),
+                File.ReadAllBytes(prefix + ".receipt.sig"), worker, issue,
+                Convert.ToHexString(SHA256.HashData(signed.Payload)), station, 1, null,
+                File.ReadAllBytes(prefix + ".vax"));
+            Assert.Equal(Guid.Parse(scan.ScanId), receipt.ScanId);
+            Assert.Throws<IOException>(() => visit.Save(scan, results, recipient, SHA256.HashData([1])));
+        }
+        finally { root.Delete(true); }
+    }
+
     [Fact]
     public void Write_PublishesOneCompleteFileAndRejectsIdentityCollision()
     {

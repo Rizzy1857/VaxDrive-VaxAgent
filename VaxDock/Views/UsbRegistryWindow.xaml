@@ -20,6 +20,7 @@
                     <TextBox x:Name="Reason" MaxLength="500"/>
                 </DockPanel>
                 <TextBlock x:Name="StatusText" TextWrapping="Wrap"/>
+                <Button Content="Review hold and rescan" Click="ReviewHold_Click" HorizontalAlignment="Left" Padding="8,3"/>
                 <Button Content="Provision selected USB certificate" Click="Provision_Click" HorizontalAlignment="Left" Padding="8,3" Margin="0,8,0,0"/>
             </StackPanel>
             <GroupBox DockPanel.Dock="Bottom" Header="Latest 50 visits for the selected USB" Height="190" Margin="0,12,0,0">

@@ -18,6 +18,47 @@ public partial class UsbRegistryWindow : Window
         Registrations.ItemsSource = _registry.List();
     }
 
+    private async void ReviewHold_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (Registrations.SelectedItem is not UsbRegistration selected ||
+                _registry.CurrentHold(selected.VolumePath) is not { } hold)
+            {
+                StatusText.Text = "Select a USB with a current quarantine hold.";
+                return;
+            }
+            string review = Reason.Text.Trim();
+            MessageBox.Show(this, hold.Report, "Scanner findings", MessageBoxButton.OK, MessageBoxImage.Warning);
+            if (review.Length is < 1 or > 500)
+            {
+                StatusText.Text = "After remediation, enter the review reason and select Review hold and rescan.";
+                return;
+            }
+            var media = DockMedia.Find();
+            if (media is null || media.VolumePath != selected.VolumePath || !DockMedia.IsOnlyCandidate(media, DockMedia.FindAll()))
+                throw new IOException("Connect only the selected USB.");
+            if (MessageBox.Show(this, "Rescan and release this hold if all configured scanners pass?",
+                "Review USB", MessageBoxButton.OKCancel) != MessageBoxResult.OK)
+                return;
+            IsEnabled = false;
+            StatusText.Text = "Rescanning…";
+            var failure = await App.UsbGate.RunAsync(media, (_, token) =>
+            {
+                token.ThrowIfCancellationRequested();
+                _registry.ReleaseReviewedHold(media.VolumePath, hold.Id, review);
+                return Task.CompletedTask;
+            }, CancellationToken.None);
+            StatusText.Text = failure ?? "Rescan passed. Reviewed hold released.";
+            Registrations.ItemsSource = _registry.List();
+        }
+        catch (Exception ex) when (ex is IOException or SqliteException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            StatusText.Text = ex.Message;
+        }
+        finally { IsEnabled = true; }
+    }
+
     private void RegistrationChanged(object sender, SelectionChangedEventArgs e)
     {
         Visits.ItemsSource = null;

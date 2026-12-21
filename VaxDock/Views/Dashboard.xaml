@@ -54,7 +54,7 @@
                     <TextBlock x:Name="EmployeeAccountText" TextWrapping="Wrap"/>
                     <TextBlock x:Name="EmployeeRolesText" TextWrapping="Wrap"/>
                 </StackPanel>
-                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                <StackPanel x:Name="RiskSummary" Grid.Column="1" Orientation="Horizontal">
                     <TextBlock Text="Devices at Risk: " FontWeight="Bold" FontSize="18" VerticalAlignment="Center" Foreground="#FF6B6B"/>
                     <TextBlock x:Name="DevicesAtRiskText" Text="-" FontSize="24" FontWeight="Bold" VerticalAlignment="Center" Foreground="{StaticResource TextLightBrush}"/>
                 </StackPanel>
@@ -85,6 +85,7 @@
             <!-- Left side: API Key -->
             <Border Grid.Column="0" Background="{StaticResource BgLighterBrush}" CornerRadius="6" Padding="20" Margin="0,0,20,0" VerticalAlignment="Top">
                 <StackPanel>
+                    <StackPanel x:Name="ApiSettings">
                     <TextBlock Text="API Configuration" FontWeight="Bold" FontSize="16" Margin="0,0,0,15" Foreground="{StaticResource AccentCyanBrush}"/>
                     <TextBlock Text="NVD API Key:" Margin="0,0,0,5"/>
                     <PasswordBox x:Name="NvdApiKeyBox" Margin="0,0,0,15" Height="30"/>
@@ -93,7 +94,10 @@
                     <!-- Progress UI (Hidden by Default) -->
                     <ProgressBar x:Name="SyncProgressBar" Visibility="Collapsed" IsIndeterminate="True" Height="10" Margin="0,20,0,10"/>
                     <TextBlock x:Name="SyncStatusText" Text="" Foreground="#FFDF4C" TextWrapping="Wrap" FontWeight="SemiBold"/>
-                    <WrapPanel><Button x:Name="UsbRegistryButton" Visibility="Collapsed" Content="USB registrations" Click="UsbRegistry_Click" HorizontalAlignment="Left" Margin="0,8,8,4"/>
+                    </StackPanel>
+                    <WrapPanel>
+                    <Button x:Name="EmployeeUpdate" Visibility="Collapsed" Content="Update or return USB" Click="EmployeeUpdate_Click"/>
+                    <Button x:Name="UsbRegistryButton" Visibility="Collapsed" Content="USB registrations" Click="UsbRegistry_Click" HorizontalAlignment="Left" Margin="0,8,8,4"/>
                     <Button x:Name="SignOutButton" Visibility="Collapsed" Content="Sign out of Dock" Click="SignOut_Click" HorizontalAlignment="Left" Margin="0,8,8,4"/>
                     <Button x:Name="SignInHistoryButton" Visibility="Collapsed" Content="Recent sign-ins" Click="SignInHistory_Click" HorizontalAlignment="Left" Margin="0,8,8,4"/>
                     <Button x:Name="UsbCheckoutButton" Visibility="Collapsed" Content="Check out USB" Click="UsbCheckout_Click" Margin="0,8,8,4"/>
@@ -101,7 +105,7 @@
                     </WrapPanel>
                     <ProgressBar x:Name="UsbScanProgress" Height="6" Margin="0,6" IsIndeterminate="True"
                                  Visibility="Collapsed" AutomationProperties.Name="USB operation in progress"/>
-                    <TextBlock x:Name="UsbScanDetails" TextWrapping="Wrap"/>
+                    <ScrollViewer MaxHeight="108" VerticalScrollBarVisibility="Auto"><TextBlock x:Name="UsbScanDetails" TextWrapping="Wrap"/></ScrollViewer>
                     <TextBlock x:Name="UsbStatusText" Foreground="#FFDF4C" TextWrapping="Wrap" FontWeight="SemiBold"/>
                 </StackPanel>
             </Border>
@@ -115,7 +119,7 @@
         </Grid>
 
         <!-- FILTERS & METRICS ROW -->
-        <Grid Grid.Row="2" Margin="0,0,0,10">
+        <Grid x:Name="DeviceFilters" Grid.Row="2" Margin="0,0,0,10">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>

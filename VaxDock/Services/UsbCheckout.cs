@@ -19,7 +19,7 @@ internal static class UsbCheckout
     };
 
     internal static UsbIssue Issue(UsbVisitStore visits, WindowsUsbIssueTarget target, Guid mediaId,
-        Policy confirmedPolicy, DockSession session, CancellationToken token)
+        Policy confirmedPolicy, DockSession session, CancellationToken token, out string accessCode)
     {
         session.ConfirmMediaAccess();
         token.ThrowIfCancellationRequested();
@@ -55,6 +55,12 @@ internal static class UsbCheckout
 
             var issue = new UsbIssue(2, mediaId, Guid.NewGuid(), visits.NextIssueSequence(mediaId), now, expires,
                 inventory.PackVersion, inventory.Database, policy.WorkstationId, SignedUsbRecords.KeyDigest(workstation));
+            accessCode = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+            issue = issue with
+            {
+                AccessDigest = SignedUsbRecords.AccessDigest(issue.VisitId, accessCode),
+                RegistrationDigest = Convert.ToHexString(SHA256.HashData(target.ReadRegistration()))
+            };
             var record = SignedUsbRecords.SignIssue(issue, issuer, now);
             visits.AcceptVerifiedDefinitions(inventory);
             session.ConfirmMediaAccess();

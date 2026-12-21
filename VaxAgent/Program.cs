@@ -3,6 +3,7 @@ using System.IO;
 using System.Reflection;
 using System.Security.Cryptography;
 using VaxDrive.Shared.Evidence;
+using VaxDrive.Shared.Usb;
 using VaxDrive.Models;
 using VaxDrive.VaxAgent.Checks;
 using VaxDrive.VaxAgent.Crypto;
@@ -24,7 +25,9 @@ public static class Program
 
             // 1. Resolve paths
             string drivePath = GetDrivePath(args);
-            using var recipient = useVax2 ? WindowsVax2Recipients.OpenEncryptionKey() : null;
+            var volume = UsbEjection.Capture(drivePath);
+            using var visit = FieldVisit.Open(drivePath);
+            using var recipient = useVax2 || visit is not null ? WindowsVax2Recipients.OpenEncryptionKey() : null;
             string defsPath = Path.Combine(drivePath, "definitions", "definitions.json");
             string resultsPath = Path.Combine(drivePath, "results");
 
@@ -36,6 +39,7 @@ public static class Program
             // 2. Load Definitions
             var loader = new DefinitionLoader();
             DefinitionPack? pack = loader.Load(defsPath);
+            visit?.CheckStart(pack);
             if (pack == null)
             {
                 Console.WriteLine("[!] Definitions are unavailable. Inventory will continue, but vulnerability assessment will be marked incomplete.");
@@ -82,7 +86,10 @@ public static class Program
                     buildPath = Environment.ProcessPath ?? throw new IOException("Collector image path is unavailable.");
 
                 using var build = File.OpenRead(buildPath);
-                writer.WriteVax2(result, resultsPath, recipient, SHA256.HashData(build));
+                if (visit is null)
+                    writer.WriteVax2(result, resultsPath, recipient, SHA256.HashData(build));
+                else
+                    visit.Save(result, resultsPath, recipient, SHA256.HashData(build));
                 Console.WriteLine("[+] Scan complete. VAX2 evidence encrypted for the enrolled Dock.");
             }
             else
@@ -103,6 +110,8 @@ public static class Program
 
                 Console.WriteLine("[+] Scan complete. Legacy VAX1 payload encrypted and authenticated.");
             }
+            if (visit is not null)
+                Console.WriteLine(UsbEjection.Request(drivePath, volume));
             return 0;
         }
         catch (Exception ex)

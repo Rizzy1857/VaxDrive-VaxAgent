@@ -9,7 +9,9 @@ namespace VaxDrive.Shared.Usb;
 internal sealed record UsbIssue(int Version, Guid MediaId, Guid VisitId, long Sequence,
     DateTimeOffset IssuedAt, DateTimeOffset ExpiresAt, string DatabaseVersion, UsbFile Database,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? WorkstationId = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? WorkstationKeyDigest = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? WorkstationKeyDigest = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AccessDigest = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RegistrationDigest = null);
 
 internal sealed record UsbReceipt(int Version, Guid WorkstationId, Guid VisitId, Guid ScanId,
     string IssueDigest, long Sequence, string? PreviousReceiptDigest, UsbFile Result);
@@ -82,6 +84,14 @@ internal static class SignedUsbRecords
             throw new InvalidDataException("The registration does not cover this volume and visit.");
         return registration;
     }
+
+    internal static string AccessDigest(Guid visit, string code) =>
+        Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{visit:N}/{code}")));
+
+    internal static bool AcceptsCode(UsbIssue issue, string code) =>
+        issue.AccessDigest is { Length: 64 } digest && code.Length == 32 &&
+        CryptographicOperations.FixedTimeEquals(Convert.FromHexString(digest),
+            Convert.FromHexString(AccessDigest(issue.VisitId, code.ToUpperInvariant())));
 
     internal static string KeyDigest(ECDsa key) =>
         Convert.ToHexString(SHA256.HashData(key.ExportSubjectPublicKeyInfo()));
