@@ -1,3 +1,9 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.IO;
+using VaxDrive.Models;
+using VaxDrive.Shared.Definitions;
+using VaxDrive.Shared.Evidence;
 using System;
 using Xunit;
 using VaxDrive.VaxAgent;
@@ -16,6 +22,76 @@ public class CveMatchCheckTests
 
         Assert.False(result.Success);
         Assert.Contains("unavailable", result.Error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void SignedEncryptedReviewedRulesPreserveCollectorBoundaryResults()
+    {
+        var now = DateTimeOffset.UtcNow;
+        using var signer = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var recipient = new Vax2RecipientKey(Guid.NewGuid(), RSA.Create(3072));
+        var loader = new TrustedDefinitionPackLoader(new Dictionary<string, string>
+        {
+            ["fixture"] = signer.ExportSubjectPublicKeyInfoPem()
+        });
+        var pack = new DefinitionPack
+        {
+            SchemaVersion = 1, Sequence = 42, PackVersion = "fixture", PublisherKeyId = "fixture",
+            Generated = now.AddMinutes(-1).ToString("O"), ExpiresAt = now.AddDays(1).ToString("O"),
+            SoftwareCveRules =
+            [
+                new() { Id = "CVE-2025-1001", Component = "Engineering Suite",
+                    Match = new() { Type = "installed_software", SoftwareName = "Engineering Suite", MinVersion = "1.0", MaxVersion = "<2.0" } },
+                new() { Id = "CVE-2025-1002", Component = "Engineering Suite",
+                    Match = new() { Type = "installed_software", SoftwareName = "Engineering Suite", MinVersion = "2.0", MaxVersion = "2.0" } }
+            ]
+        };
+        byte[] Sign(byte[] data) => JsonSerializer.SerializeToUtf8Bytes(new DefinitionSignatureEnvelope
+        {
+            SignatureVersion = 1, KeyId = "fixture", Algorithm = "ECDSA_P256_SHA256_P1363",
+            Signature = Convert.ToBase64String(signer.SignData(data, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation))
+        });
+        byte[] payload = JsonSerializer.SerializeToUtf8Bytes(pack);
+        byte[] encrypted = EncryptedDefinitionPack.Encrypt(payload, Sign(payload), recipient);
+        var inventory = new UsbDefinitionInventory(1, "fixture", pack.PackVersion, pack.Sequence,
+            now.AddMinutes(-1), now.AddDays(1),
+            new("definitions.enc", encrypted.Length, Convert.ToHexString(SHA256.HashData(encrypted))));
+        byte[] inventoryBytes = JsonSerializer.SerializeToUtf8Bytes(inventory);
+        using var stream = new MemoryStream(encrypted);
+        var verified = UsbDefinitionInventory.Verify(loader, inventoryBytes, Sign(inventoryBytes), stream, now);
+        var decrypted = EncryptedDefinitionPack.Decrypt(loader, verified, encrypted, recipient, now);
+
+        var software = new SoftwareEntry { DisplayName = "Engineering Suite", DisplayVersion = "2.0.0" };
+        string[] expected = pack.SoftwareCveRules.Where(rule =>
+            SoftwareRuleMatcher.Evaluate(rule.Match, software) == SoftwareRuleMatch.Match).Select(rule => rule.Id).ToArray();
+        var context = new ScanContext();
+        context.InstalledSoftware.Add(software);
+        Assert.True(new CveMatchCheck(decrypted).Run(context, CancellationToken.None).Success);
+        Assert.Equal(expected, context.Result.Findings.Select(finding => finding.Id).ToArray());
+        Assert.Equal("CVE-2025-1002", Assert.Single(expected));
+    }
+
+    [Theory]
+    [InlineData("2.0.0", "1.0", "<2.0", false)]
+    [InlineData("2.0.0", "1.0", "2.0", true)]
+    [InlineData("2.0.0", "2.0", "2.0", true)]
+    [InlineData("1.9.9", "", "<2.0", true)]
+    [InlineData("4.0.0", "4.0", "", true)]
+    [InlineData("vendor-build", "1.0", "2.0", false)]
+    public void ActualCollectorMatchesTheSharedPreviewBounds(string version, string lower, string upper, bool affected)
+    {
+        var entry = new VaxDrive.Models.SoftwareEntry { DisplayName = "Engineering Suite", DisplayVersion = version };
+        var rule = new VaxDrive.Models.SoftwareCveRule
+        {
+            Id = "CVE-2025-1001",
+            Match = new VaxDrive.Models.RuleMatch { Type = "installed_software", SoftwareName = entry.DisplayName, MinVersion = lower, MaxVersion = upper }
+        };
+        var check = new CveMatchCheck(new VaxDrive.Models.DefinitionPack { SoftwareCveRules = [rule] });
+        var context = new ScanContext();
+        context.InstalledSoftware.Add(entry);
+        Assert.True(check.Run(context, System.Threading.CancellationToken.None).Success);
+        Assert.Equal(affected, context.Result.Findings.Count == 1);
+        Assert.Equal(affected, VaxDrive.Models.SoftwareRuleMatcher.Evaluate(rule.Match, entry) == VaxDrive.Models.SoftwareRuleMatch.Match);
     }
 
     [Theory]

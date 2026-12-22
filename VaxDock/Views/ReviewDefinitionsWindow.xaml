@@ -28,6 +28,7 @@
             <Border DockPanel.Dock="Bottom" Style="{StaticResource Panel}" Margin="0,12,0,0">
                 <StackPanel>
                     <DockPanel>
+                        <Button x:Name="PreviewButton" DockPanel.Dock="Right" Content="Preview selection" Click="Preview_Click" Margin="8,0" Padding="12,9"/>
                         <Button x:Name="PublishButton" DockPanel.Dock="Right" Content="Sign and install" Click="Publish_Click" Background="#17615C" Padding="18,9"/>
                         <TextBox x:Name="ValidityDays" DockPanel.Dock="Right" Text="30" Width="52" MaxLength="3" VerticalAlignment="Center" Margin="8,0,14,0" AutomationProperties.Name="Validity in days"/>
                         <TextBlock DockPanel.Dock="Right" Text="Valid for (days)" VerticalAlignment="Center"/>
@@ -116,6 +117,7 @@
                                     <Button DockPanel.Dock="Right" Content="Next incomplete" Click="Next_Click"/>
                                     <TextBlock Text="{Binding Candidate.Id}" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
                                 </DockPanel>
+                                <Button Content="Import CNA CVE JSON" Click="ImportCna_Click" HorizontalAlignment="Left" Margin="0,6" ToolTip="Select the matching published CVE JSON 5 record"/>
                                 <TextBlock Text="{Binding Context}" Foreground="#C5BED4" TextWrapping="Wrap"/>
                                 <StackPanel>
                                     <StackPanel.Style>

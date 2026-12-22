@@ -52,77 +52,23 @@ public sealed class CveMatchCheck : ICheck
 
     private void CheckSoftwareRule(SoftwareCveRule rule, ScanContext context)
     {
-        string targetSoftware = rule.Match.SoftwareName ?? string.Empty;
-        if (string.IsNullOrEmpty(targetSoftware)) return;
-
         foreach (SoftwareEntry software in context.InstalledSoftware)
         {
-            bool isMatch = false;
-            if (targetSoftware.Length <= 7 || targetSoftware.Equals("Windows", StringComparison.OrdinalIgnoreCase))
+            if (SoftwareRuleMatcher.Evaluate(rule.Match, software) != SoftwareRuleMatch.Match) continue;
+            context.Result.Findings.Add(new Finding
             {
-                // Stricter match for short/generic keywords to avoid flooding false positives
-                isMatch = software.DisplayName.Equals(targetSoftware, StringComparison.OrdinalIgnoreCase) ||
-                          software.DisplayName.StartsWith(targetSoftware + " ", StringComparison.OrdinalIgnoreCase);
-            }
-            else
-            {
-                isMatch = software.DisplayName.Contains(targetSoftware, StringComparison.OrdinalIgnoreCase);
-            }
-
-            if (isMatch)
-            {
-                var lower = rule.Match.MinVersion;
-                var upper = rule.Match.MaxVersion;
-                bool match;
-                if (string.IsNullOrEmpty(lower) && string.IsNullOrEmpty(upper))
-                {
-                    match = TryParseSemVer(software.DisplayVersion, out _);
-                }
-                else
-                {
-                    if (!DefinitionVersionRange.TryParse(lower, upper, out var min, out var max) ||
-                        !DefinitionVersionRange.TryNumeric(software.DisplayVersion, out var installed))
-                        continue;
-
-                    match = (min is null || (lower?.StartsWith('>') == true ? installed > min : installed >= min)) &&
-                            (max is null || (upper?.StartsWith('<') == true ? installed < max : installed <= max));
-                }
-                if (match)
-                {
-                    context.Result.Findings.Add(new Finding
-                    {
-                        Id = rule.Id,
-                        Severity = rule.Severity,
-                        Component = software.DisplayName,
-                        Status = rule.Status,
-                        RemediationId = rule.RemediationId
-                    });
-                    break; // One hit per rule per device is enough
-                }
-            }
+                Id = rule.Id,
+                Severity = rule.Severity,
+                Component = software.DisplayName,
+                Status = rule.Status,
+                RemediationId = rule.RemediationId
+            });
+            break;
         }
     }
-    // Compares a single software CVE rule against the context's InstalledSoftware list using SemVer boundaries.
-    // Appends a new Finding if a match is detected. Returns void.
 
-    internal static bool TryParseSemVer(string version, out Version parsed)
-    {
-        parsed = null;
-        if (string.IsNullOrEmpty(version)) return false;
-
-        int dashIndex = version.IndexOf('-');
-        string cleanVersion = dashIndex > 0 ? version.Substring(0, dashIndex) : version;
-
-        string[] parts = cleanVersion.Split('.');
-        int major = 0, minor = 0, patch = 0;
-
-        if (parts.Length > 0 && !int.TryParse(parts[0], out major)) return false;
-        if (parts.Length > 1 && !int.TryParse(parts[1], out minor)) return false;
-        if (parts.Length > 2 && !int.TryParse(parts[2], out patch)) return false;
-
-        parsed = new Version(major, minor, patch);
-        return true;
-    }
+    internal static bool TryParseSemVer(string version, out Version parsed) =>
+        SoftwareRuleMatcher.TryParseSemVer(version, out parsed);
 
     private void CheckOsFeatureRule(SoftwareCveRule rule, ScanContext context)
     {

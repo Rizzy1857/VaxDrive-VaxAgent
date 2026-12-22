@@ -68,6 +68,21 @@ internal static class DefinitionPackInstaller
         return pack;
     }
 
+    internal static DefinitionPack? LoadAccepted(string cache, TrustedDefinitionPackLoader loader)
+    {
+        var checkpoint = ReadCheckpoint(cache);
+        if (checkpoint is null) return null;
+        string path = Path.Combine(cache, $"definitions_{checkpoint.Sequence}_{checkpoint.Digest}.json");
+        byte[] payload = TrustedDefinitionPackLoader.ReadBounded(path, TrustedDefinitionPackLoader.MaximumPackBytes);
+        if (Convert.ToHexString(SHA256.HashData(payload)) != checkpoint.Digest)
+            throw new DefinitionPackValidationException("The accepted definitions changed on disk.");
+        byte[] signature = TrustedDefinitionPackLoader.ReadBounded(path + ".sig.json", TrustedDefinitionPackLoader.MaximumSignatureBytes);
+        DefinitionPack pack = loader.Verify(payload, signature);
+        if (pack.Sequence != checkpoint.Sequence)
+            throw new DefinitionPackValidationException("The accepted definition sequence is inconsistent.");
+        return pack;
+    }
+
     internal static long HighestAcceptedSequence(string cache) => ReadCheckpoint(cache)?.Sequence ?? 0;
 
     private static Checkpoint? ReadCheckpoint(string cache)

@@ -15,6 +15,7 @@ namespace VaxDrive.VaxDock.Views;
 public partial class ReviewDefinitionsWindow : Window
 {
     private readonly string cache;
+    private readonly DockSession reviewSession;
     private ReviewRow[] rows = [];
 
     public ReviewDefinitionsWindow() : this(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
@@ -37,6 +38,7 @@ public partial class ReviewDefinitionsWindow : Window
     internal ReviewDefinitionsWindow(string directory, DockSession session, string[]? verifiedNames = null)
     {
         cache = directory;
+        reviewSession = session;
         inventoryNames = verifiedNames ?? [];
         inventoryKeys = inventoryNames.Select(NormalizeProduct).Where(key => key.Length > 0).ToHashSet();
         InitializeComponent();
@@ -56,7 +58,7 @@ public partial class ReviewDefinitionsWindow : Window
         PublishButton.IsEnabled = false;
         draftPath = Path.Combine(session.DevelopmentPublisher ? Path.Combine(cache, "development") : cache, "review-draft.json");
         saveTimer.Tick += (_, _) => SaveDraft();
-        Closed += (_, _) => SaveDraft();
+        Closed += (_, _) => { previewCancellation.Cancel(); SaveDraft(); };
         LoadCandidates();
         ValidityDays.TextChanged += (_, _) => QueueSave();
     }
@@ -80,7 +82,7 @@ public partial class ReviewDefinitionsWindow : Window
             if (candidate?.SoftwareCveRules is not { Count: > 0 } rules)
                 throw new DefinitionPackValidationException("The download has no rules to review.");
 
-            rows = rules.Where(rule => rule?.Match?.Type == "unreviewed").SelectMany(ExpandRanges).Select(rule => new ReviewRow(rule)).ToArray();
+            rows = rules.Where(rule => rule?.Match?.Type == "unreviewed").Select(LoadCnaEvidence).SelectMany(ExpandRanges).Select(rule => new ReviewRow(rule)).ToArray();
             RestoreDraft();
             saveTimer.Stop();
             dirty = false;
@@ -92,6 +94,56 @@ public partial class ReviewDefinitionsWindow : Window
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or DefinitionPackValidationException)
         {
             StatusText.Text = $"Could not open the NVD download. {ex.Message}";
+        }
+    }
+
+    private SoftwareCveRule LoadCnaEvidence(SoftwareCveRule rule)
+    {
+        try
+        {
+            string path = CnaAdvisoryReview.SavedPath(cache, rule.Id);
+            if (File.Exists(path))
+                CnaAdvisoryReview.Enrich(rule, CnaAdvisoryReview.Analyze(
+                    TrustedDefinitionPackLoader.ReadBounded(path, CnaAdvisoryReview.MaximumRecordBytes), rule.Id));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or
+                                   DefinitionPackValidationException or InvalidOperationException)
+        {
+            rule.CandidateCnaDigest = "UNAVAILABLE";
+            rule.CandidateDiagnostics = (rule.CandidateDiagnostics ?? [])
+                .Append("Saved CNA evidence could not be read. Reimport the matching record before approving this rule.").ToArray();
+        }
+        return rule;
+    }
+
+    private void ImportCna_Click(object sender, RoutedEventArgs e)
+    {
+        if (published || !reviewSession.Allows(DockPermission.Review) || Rules.SelectedItem is not ReviewRow row) return;
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = $"Open CVE JSON 5 record for {row.Candidate.Id}",
+            Filter = "CVE JSON record (*.json)|*.json",
+            CheckFileExists = true,
+            Multiselect = false
+        };
+        if (dialog.ShowDialog(this) != true) return;
+        SaveDraft();
+        if (dirty) return;
+        string id = row.Candidate.Id;
+        try
+        {
+            var analysis = CnaAdvisoryReview.Import(dialog.FileName, cache, id);
+            edits.Clear();
+            LoadCandidates();
+            Rules.SelectedItem = visible.FirstOrDefault(candidate => candidate.Candidate.Id == id);
+            QueueSave();
+            SaveDraft();
+            StatusText.Text = $"Imported {id} with {analysis.Options.Length} supported CNA range(s). Review both evidence sources and explicitly approve the applicable ranges.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or
+                                   DefinitionPackValidationException or InvalidOperationException)
+        {
+            StatusText.Text = $"Could not import CVE record. {ex.Message}";
         }
     }
 
@@ -110,7 +162,7 @@ public partial class ReviewDefinitionsWindow : Window
                 Id = rule.Id, Severity = rule.Severity, Component = rule.Component, Status = rule.Status,
                 RemediationId = rule.RemediationId, AdvisoryUrl = rule.AdvisoryUrl,
                 CandidateSources = rule.CandidateSources, CandidateDiagnostics = rule.CandidateDiagnostics,
-                CandidateParserVersion = rule.CandidateParserVersion, Match = option
+                CandidateParserVersion = rule.CandidateParserVersion, CandidateCnaDigest = rule.CandidateCnaDigest, Match = option
             };
         }
     }
@@ -440,6 +492,54 @@ public partial class ReviewDefinitionsWindow : Window
         Rules.ScrollIntoView(next);
     }
 
+    private readonly CancellationTokenSource previewCancellation = new();
+
+    private async void Preview_Click(object sender, RoutedEventArgs e)
+    {
+        if (!reviewSession.Allows(DockPermission.Review) || published) return;
+        PreviewButton.IsEnabled = false;
+        try
+        {
+            var proposed = rows.Where(row => row.Include).Select(row => row.ToRule()).ToArray();
+            if (proposed.Length == 0)
+            {
+                StatusText.Text = "Select at least one complete rule to preview.";
+                return;
+            }
+
+            string directory = DockDefinitions.Cache(cache);
+            DefinitionPack? baseline = DefinitionPackInstaller.HighestAcceptedSequence(directory) == 0 ? null :
+                DefinitionPackInstaller.LoadAccepted(directory, DockDefinitions.Loader());
+            var previous = baseline?.SoftwareCveRules.ToArray() ?? [];
+            string database = Data.DatabaseBootstrap.GetConnection().DataSource;
+            StatusText.Text = "Comparing retained, verified software inventory...";
+            var result = await Task.Run(() => DefinitionAssessmentPreview.Run(database, previous, proposed,
+                VaxDrive.Shared.Evidence.WindowsVax2Recipients.OpenDecryptionKey, previewCancellation.Token));
+            if (previewCancellation.IsCancellationRequested) return;
+
+            string baselineLabel = baseline is null ? "No previously accepted pack. Counts show proposed findings only." :
+                $"Previous pack: {baseline.PackVersion}.";
+            string changes = string.Join("\n", result.AddedByCve.OrderByDescending(item => item.Value)
+                .Take(20).Select(item => $"+ {item.Key}: {item.Value} device(s)")
+                .Concat(result.RemovedByCve.OrderByDescending(item => item.Value).Take(20)
+                    .Select(item => $"- {item.Key}: {item.Value} device(s)")));
+            string message = $"{baselineLabel}\nVerified devices examined: {result.Examined} of {result.Available}. " +
+                $"{result.Unavailable} recent records unavailable; up to 50 recent devices sampled.\n" +
+                $"Added: {result.Added}; removed: {result.Removed}; unchanged: {result.Unchanged}.\n" +
+                $"Unsupported matching version entries: previous {result.UnsupportedBefore}, proposed {result.UnsupportedAfter}.\n" +
+                $"Non-software rules excluded: {result.OtherRules}. Results reflect retained inventory dates.\n\n{changes}";
+            MessageBox.Show(this, message, "Proposed software assessment", MessageBoxButton.OK, MessageBoxImage.Information);
+            StatusText.Text = $"Previewed {result.Examined} verified device(s). No evidence or installed pack changed.";
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or
+                                   DefinitionPackValidationException or CryptographicException or Microsoft.Data.Sqlite.SqliteException or InvalidOperationException)
+        {
+            StatusText.Text = $"Preview unavailable. {ex.Message}";
+        }
+        finally { PreviewButton.IsEnabled = true; }
+    }
+
     private void Publish_Click(object sender, RoutedEventArgs e)
     {
         if (!int.TryParse(ValidityDays.Text, out int days) || days is < 1 or > 365)
@@ -450,7 +550,11 @@ public partial class ReviewDefinitionsWindow : Window
 
         try
         {
-            var selected = rows.Where(row => row.Include).Select(row => row.ToRule()).ToList();
+            var selectedRows = rows.Where(row => row.Include).ToArray();
+            foreach (var row in selectedRows) CnaAdvisoryReview.VerifyCurrent(cache, row.Candidate);
+            var selected = selectedRows.Select(row => row.ToRule()).ToList();
+            if (selected.GroupBy(rule => (rule.Id, rule.Match.SoftwareName?.ToUpperInvariant(), rule.Match.MinVersion, rule.Match.MaxVersion)).Any(group => group.Count() > 1))
+                throw new DefinitionPackValidationException("Remove duplicate selected rules for the same CVE, product and range.");
             if (selected.Count == 0)
             {
                 StatusText.Text = "Select at least one reviewed rule.";
@@ -461,6 +565,7 @@ public partial class ReviewDefinitionsWindow : Window
                     $"Sign and install {selected.Count} reviewed rule(s) for {days} day(s) as {App.Session.Name}?",
                     "Confirm definition publication", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK)
                 return;
+            foreach (var row in selectedRows) CnaAdvisoryReview.VerifyCurrent(cache, row.Candidate);
             var pack = DefinitionPackPublisher.Publish(cache, selected, days);
             published = true;
             saveTimer.Stop();
@@ -477,7 +582,7 @@ public partial class ReviewDefinitionsWindow : Window
             StatusText.Text = $"Installed {pack.PackVersion} with {selected.Count} rule(s). Open View Definitions to inspect it.";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException or
-                                   DefinitionPackValidationException or System.Security.SecurityException or OverflowException)
+                                   DefinitionPackValidationException or InvalidDataException or System.Security.SecurityException or OverflowException)
         {
             StatusText.Text = $"Could not publish definitions. {ex.Message}";
         }
@@ -557,15 +662,21 @@ public partial class ReviewDefinitionsWindow : Window
 
         private string notes = "";
         public string Notes { get => notes; set => UpdateField(ref notes, value, nameof(Notes)); }
-        public string Context => $"{Candidate.Severity} · NVD search term {Candidate.Component}\n{SuggestionStatus}\n{string.Join(" ", Candidate.CandidateDiagnostics ?? [])}";
-        private string SuggestionStatus => HasChoices
+        private string SignedNotes => Candidate.CandidateCnaDigest is string digest && digest != "UNAVAILABLE"
+            ? $"{Notes.Trim()}\nImported CNA record SHA-256: {digest}; selected source: {Candidate.Match.CandidateOrigin ?? "manual"}."
+            : Notes.Trim();
+        public string Context => $"{Candidate.Severity} · NVD search term {Candidate.Component}\n{SuggestionStatus}\n{string.Join("\n", Candidate.CandidateDiagnostics ?? [])}";
+        private string SuggestionStatus => Candidate.Match.CandidateOrigin is string origin
+            ? $"Suggested by {origin}. Compare the evidence below."
+            : HasChoices
             ? "NVD lists multiple product or version options."
             : string.IsNullOrWhiteSpace(Candidate.Match.SoftwareName)
                 ? "No supported product suggestion. Check the source before entering details."
                 : string.IsNullOrWhiteSpace(Candidate.Match.MinVersion) && string.IsNullOrWhiteSpace(Candidate.Match.MaxVersion)
                     ? "NVD product suggested. Confirm and enter the affected versions."
                     : "NVD product and versions suggested. Confirm both before signing.";
-        public string Label => string.IsNullOrWhiteSpace(Software) ? Candidate.Component : Software;
+        public string Label => (string.IsNullOrWhiteSpace(Software) ? Candidate.Component : Software) +
+            (Candidate.Match.CandidateOrigin is string origin ? $" ({origin})" : "");
         public bool Complete => Guidance.Length == 0;
         public bool RequiresIndividualReview => Candidate.CandidateDiagnostics is { Length: > 0 };
         public string State => Complete ? "Filled" : "Needs details";
@@ -580,12 +691,17 @@ public partial class ReviewDefinitionsWindow : Window
                 if (Advisory.Length > 2048 || !Uri.TryCreate(Advisory.Trim(), UriKind.Absolute, out var source) ||
                     source.Scheme != Uri.UriSchemeHttps || string.IsNullOrWhiteSpace(source.Host))
                     return "Choose a source or enter an HTTPS link.";
-                return Notes.Length > 2000 ? "Shorten the notes to 2,000 characters." : "";
+                if (Candidate.CandidateCnaDigest == "UNAVAILABLE") return "Reimport the missing CNA record.";
+                if (Candidate.CandidateCnaDigest is not null && string.IsNullOrWhiteSpace(Notes))
+                    return "Record how the NVD and CNA evidence supports this selected range.";
+                return SignedNotes.Length > 2000 ? "Shorten the notes so the review and source digest fit in 2,000 characters." : "";
             }
         }
 
         internal SoftwareCveRule ToRule()
         {
+            if (Candidate.CandidateCnaDigest is not null && (Candidate.CandidateCnaDigest == "UNAVAILABLE" || string.IsNullOrWhiteSpace(Notes)))
+                throw new DefinitionPackValidationException($"{Candidate.Id} requires available CNA evidence and review notes.");
             string software = Software.Trim();
             string minimum = Minimum.Trim();
             string maximum = Maximum.Trim();
@@ -593,7 +709,7 @@ public partial class ReviewDefinitionsWindow : Window
                 !DefinitionVersionRange.TryParse(minimum, maximum, out _, out _))
                 throw new DefinitionPackValidationException($"{Candidate.Id} needs a software name and a valid version range. Use > for an exclusive minimum or < for an exclusive maximum.");
             if (Advisory.Length > 2048 || !Uri.TryCreate(Advisory.Trim(), UriKind.Absolute, out var advisory) ||
-                advisory.Scheme != Uri.UriSchemeHttps || string.IsNullOrWhiteSpace(advisory.Host) || Notes.Length > 2000)
+                advisory.Scheme != Uri.UriSchemeHttps || string.IsNullOrWhiteSpace(advisory.Host) || SignedNotes.Length > 2000)
                 throw new DefinitionPackValidationException($"{Candidate.Id} needs an HTTPS source URL and at most 2,000 characters of notes.");
 
             return new SoftwareCveRule
@@ -603,7 +719,7 @@ public partial class ReviewDefinitionsWindow : Window
                 Severity = Candidate.Severity,
                 Status = "VendorAdvisory",
                 AdvisoryUrl = advisory.AbsoluteUri,
-                ReviewNotes = Notes.Trim(),
+                ReviewNotes = SignedNotes,
                 Match = new RuleMatch
                 {
                     Type = "installed_software",
