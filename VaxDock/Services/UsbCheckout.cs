@@ -59,6 +59,7 @@ internal static class UsbCheckout
             issue = issue with
             {
                 AccessDigest = SignedUsbRecords.AccessDigest(issue.VisitId, accessCode),
+                EmployeeReference = session.EmployeeReference,
                 RegistrationDigest = Convert.ToHexString(SHA256.HashData(target.ReadRegistration()))
             };
             var record = SignedUsbRecords.SignIssue(issue, issuer, now);

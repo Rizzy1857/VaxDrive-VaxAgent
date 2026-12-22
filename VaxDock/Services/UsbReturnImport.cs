@@ -66,6 +66,37 @@ internal static class UsbReturnImport
         return imported;
     }
 
+    internal static void CloseExpiredEmptyVisit(UsbVisitStore store, DockMedia media, Guid expectedVisit,
+        string reason, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var visit = store.FindReturnVisit(media.VolumePath);
+        if (visit?.Id != expectedVisit)
+            throw new InvalidDataException("The open visit changed.");
+        string verification = Path.Combine(media.VolumePath, "verification");
+        string results = Path.Combine(media.VolumePath, "results");
+        using var verificationLock = UsbResultRetirement.LockVerificationDirectory(verification);
+        using var resultsLock = UsbResultRetirement.LockVerificationDirectory(results);
+        byte[]? Read(string relative, int limit)
+        {
+            using var file = UsbResultRetirement.OpenVerifiedPath(Path.Combine(media.VolumePath, relative), false);
+            if (file is null || file.Length <= 0 || file.Length > limit)
+                return null;
+            byte[] bytes = new byte[(int)file.Length];
+            file.ReadExactly(bytes);
+            return bytes;
+        }
+
+        VerifyIssueCopies(visit, Read);
+        var names = Directory.EnumerateFileSystemEntries(verification).Take(3).Select(Path.GetFileName).ToHashSet(StringComparer.Ordinal);
+        if (!names.SetEquals(["manifest.json", "manifest.sig"]) || Directory.EnumerateFileSystemEntries(results).Any())
+            throw new InvalidDataException("Unexpected files or evidence exist. Use the normal return workflow and preserve all files.");
+        token.ThrowIfCancellationRequested();
+        if (!media.IsPresent() || !DockMedia.IsOnlyCandidate(media, DockMedia.FindAll()))
+            throw new IOException("USB selection changed before closure.");
+        store.CloseExpiredEmptyVisit(media.VolumePath, visit, reason, DateTimeOffset.UtcNow);
+    }
+
     internal static void VerifyIssueCopies(UsbReturnVisit visit, Func<string, int, byte[]?> read)
     {
         if (read(Path.Combine("verification", "manifest.json"), MaximumReceiptBytes) is not { } issue ||

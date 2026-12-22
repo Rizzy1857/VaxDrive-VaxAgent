@@ -63,6 +63,14 @@ public sealed class SoftwareCveRule
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RuleMatch[]? CandidateOptions { get; set; }
 
+    [JsonPropertyName("candidate_diagnostics")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? CandidateDiagnostics { get; set; }
+
+    [JsonPropertyName("candidate_parser_version")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? CandidateParserVersion { get; set; }
+
     [JsonPropertyName("candidate_sources")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? CandidateSources { get; set; }
@@ -81,6 +89,10 @@ public sealed class RuleMatch
 {
     [JsonPropertyName("type")]
     public string Type { get; set; } = string.Empty; // os_feature, missing_patch, installed_software
+
+    [JsonPropertyName("candidate_vendor")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CandidateVendor { get; set; }
 
     [JsonPropertyName("feature")]
     public string? Feature { get; set; }

@@ -1,4 +1,4 @@
-﻿# NVD review roadmap
+# NVD review roadmap
 
 15 December 2026 · M5 definition publishing and M7 assessment quality
 
@@ -19,6 +19,12 @@ The 15 December candidate at 06:03 UTC contains 355 CVEs. These counts describe 
 | No saved product | 219 | Refresh original data and classify why |
 
 The 24 fully populated rows represent 6.8% of the download. Another 64 rows offer a bounded choice. Neither count measures accuracy. The cache omits enough original data that the cause of each blank cannot be inferred reliably.
+
+## Implementation progress (22 December 2026)
+
+The candidate sync now retains per-download raw snapshots, refreshes saved IDs from earlier cache formats, splits historical gaps into 90-day windows, rejects incomplete responses and preserves prior data on failure. Offline rebuilding preserves the download checkpoint. The review screen shows missing-data diagnostics, vendor-scoped products, separate candidate ranges and the affected CVEs before an alias change. Rows requiring individual review are excluded from bulk selection. Synthetic Windows fixtures cover interrupted refresh, deterministic rebuilding, historical windows and distinct vendor/range choices. Live reconciliation of the saved baseline remains to be qualified.
+
+Structured CNA advisory reconciliation, retained-inventory comparison and measured accuracy remain open. The current signed definition format and existing publication workflow are unchanged.
 
 ## Delivery order
 

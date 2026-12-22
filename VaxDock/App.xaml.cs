@@ -108,7 +108,7 @@ public partial class App : Application
         {
             var current = DockSession.Open();
             return string.Equals(current.Name, Session.Name, StringComparison.OrdinalIgnoreCase)
-                && current.RoleSummary == Session.RoleSummary;
+                && current.RoleSummary == Session.RoleSummary && current.EmployeeReference == Session.EmployeeReference;
         }
         catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or
                                    IOException or System.ComponentModel.Win32Exception)

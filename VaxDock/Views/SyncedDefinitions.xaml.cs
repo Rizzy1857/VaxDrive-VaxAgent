@@ -55,7 +55,7 @@ public partial class SyncedDefinitions : Window
 
             var pack = preview
                 ? JsonSerializer.Deserialize<DefinitionPack>(TrustedDefinitionPackLoader.ReadBounded(
-                    latest.FullName, TrustedDefinitionPackLoader.MaximumPackBytes))
+                    latest.FullName, Services.NvdSyncService.MaximumCandidateBytes))
                 : Services.DockDefinitions.Loader().Load(latest.FullName);
 
             if (pack?.SoftwareCveRules is null || (preview && pack.SoftwareCveRules.Count == 0))

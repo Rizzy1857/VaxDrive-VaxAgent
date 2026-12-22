@@ -13,13 +13,17 @@
                     <Button DockPanel.Dock="Right" Content="Enroll connected USB" Click="Enroll_Click" Padding="8,3"/>
                     <TextBox x:Name="AssetLabel" MaxLength="100"/>
                 </DockPanel>
-                <TextBlock Text="Reason for marking the selected drive lost or revoked"/>
+                <TextBlock Text="Reason for status change or expired visit reconciliation"/>
                 <DockPanel Margin="0,4,0,8">
                     <Button DockPanel.Dock="Right" Content="Revoke" Click="Retire_Click" Tag="Revoked" Padding="8,3"/>
                     <Button DockPanel.Dock="Right" Content="Mark lost" Click="Retire_Click" Tag="Lost" Padding="8,3"/>
                     <TextBox x:Name="Reason" MaxLength="500"/>
                 </DockPanel>
                 <TextBlock x:Name="StatusText" TextWrapping="Wrap"/>
+                <WrapPanel>
+                    <Button Content="Reconcile expired empty visit" Click="ReconcileExpired_Click" Padding="8,3"/>
+                    <Button Content="Prepare returned USB" Click="PrepareReturned_Click" Padding="8,3"/>
+                </WrapPanel>
                 <Button Content="Review hold and rescan" Click="ReviewHold_Click" HorizontalAlignment="Left" Padding="8,3"/>
                 <Button Content="Provision selected USB certificate" Click="Provision_Click" HorizontalAlignment="Left" Padding="8,3" Margin="0,8,0,0"/>
             </StackPanel>

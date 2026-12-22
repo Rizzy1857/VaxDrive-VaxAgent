@@ -1,4 +1,4 @@
-﻿using Microsoft.Data.Sqlite;
+using Microsoft.Data.Sqlite;
 
 using VaxDrive.VaxDock.Services;
 
@@ -40,6 +40,9 @@ internal sealed class UsbRegistry
                 Review TEXT
             );
             CREATE INDEX IF NOT EXISTS UsbScanHoldsVolume ON UsbScanHolds(VolumePath, ReleasedAt);
+            CREATE VIEW IF NOT EXISTS UsbEligibleRegistrations AS
+                SELECT r.* FROM UsbRegistrations r WHERE NOT EXISTS
+                    (SELECT 1 FROM UsbScanHolds h WHERE h.VolumePath = r.VolumePath AND h.ReleasedAt IS NULL);
             CREATE TABLE IF NOT EXISTS UsbIsolationVault (
                 Id INTEGER PRIMARY KEY,
                 HoldId INTEGER NOT NULL REFERENCES UsbScanHolds(Id),
@@ -68,6 +71,8 @@ internal sealed class UsbRegistry
 
     public IReadOnlyList<UsbRegistration> List()
     {
+        if (!_session.Allows(DockPermission.ManageRegistration))
+            throw new UnauthorizedAccessException("USB registration history requires administrator access.");
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """

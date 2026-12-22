@@ -96,6 +96,7 @@
                     <TextBlock x:Name="SyncStatusText" Text="" Foreground="#FFDF4C" TextWrapping="Wrap" FontWeight="SemiBold"/>
                     </StackPanel>
                     <WrapPanel>
+                    <Button x:Name="PersonalVisitsButton" Visibility="Collapsed" Content="My USB visits" Click="PersonalVisits_Click" Margin="0,8,8,4"/>
                     <Button x:Name="EmployeeUpdate" Visibility="Collapsed" Content="Update or return USB" Click="EmployeeUpdate_Click"/>
                     <Button x:Name="UsbRegistryButton" Visibility="Collapsed" Content="USB registrations" Click="UsbRegistry_Click" HorizontalAlignment="Left" Margin="0,8,8,4"/>
                     <Button x:Name="SignOutButton" Visibility="Collapsed" Content="Sign out of Dock" Click="SignOut_Click" HorizontalAlignment="Left" Margin="0,8,8,4"/>

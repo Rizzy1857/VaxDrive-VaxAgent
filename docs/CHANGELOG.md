@@ -14,6 +14,7 @@ Reframed scope around retained evidence and remediation verification; documented
 - Added shared verification for signed USB issue manifests, workstation receipts, and file hashes. Signed issuance, field identity, and the workstation shortcut remain in development.
 - Fixed VaxAgent definition verification on .NET 10. Dock and Agent now read trusted publisher keys and a minimum accepted sequence from Windows machine policy. Dock preparation verifies the staged copy of the signed definition files.
 - Removed fabricated applicability ranges from new NVD candidates. Candidates require review before publication.
+- Added bounded historical NVD refresh, per-candidate source snapshots, offline rebuilding, vendor-specific product mapping, distinct version ranges and individual review for uncertain applicability.
 - Stopped token creation during Dock import. Legacy token reads now enforce a 32-byte size and reject linked token paths. Evidence validation rejects null collection entries.
 - Protected CSV exports against spreadsheet formulas, applied suppression expiry to active findings, and prevented older scans from overwriting newer device information.
 - Restricted engineering USB preparation to manifest-listed files and the manifest. Undeclared files and linked entries block copying.

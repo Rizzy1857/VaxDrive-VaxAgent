@@ -26,6 +26,13 @@ public sealed class ReviewWorkflowTests
             bool second = query.Contains("startIndex=1&");
             SecondPage |= second;
             string id = second ? "CVE-2025-1002" : "CVE-2025-1001";
+            var single = System.Text.RegularExpressions.Regex.Match(query, @"[?&]cveId=([^&]+)");
+            if (single.Success)
+            {
+                string rejectedId = Uri.UnescapeDataString(single.Groups[1].Value);
+                string rejected = JsonSerializer.Serialize(new { totalResults = 1, vulnerabilities = new[] { new { cve = new { id = rejectedId, vulnStatus = "Rejected" } } } });
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(rejected) });
+            }
             string body = JsonSerializer.Serialize(new
             {
                 totalResults = keyword ? 2 : 0,
@@ -86,8 +93,8 @@ public sealed class ReviewWorkflowTests
                     first.ValidityDays.Text = "17";
                     dynamic row = first.Rules.Items[0];
                     var type = row.GetType();
-                    type.GetProperty("Include").SetValue(row, true);
                     type.GetProperty("Notes").SetValue(row, "Reviewed");
+                    type.GetProperty("Include").SetValue(row, true);
                     first.Close();
                     var reopened = Open();
                     object saved = reopened.Rules.Items[0];

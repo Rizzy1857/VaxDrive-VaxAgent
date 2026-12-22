@@ -1,15 +1,23 @@
 using Microsoft.Win32;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Security.Principal;
 using System.Text.Json;
 using VaxDrive.Models;
 using VaxDrive.Shared.Evidence;
+using VaxDrive.Shared.Definitions;
 using VaxDrive.Shared.Usb;
+using VaxDrive.VaxDock.Services;
 
 namespace VaxDrive.VaxAgent;
 
-internal sealed class FieldVisit(UsbIssue issue, byte[] manifest, ECDsa signer) : IDisposable
+internal sealed class FieldVisit(UsbIssue issue, byte[] manifest, byte[] signature, ECDsa signer,
+    DockMedia media, VisitClock clock, VisitExpiryMonitor expiry, string checkpointDirectory) : IDisposable
 {
+    private FileStream? _reservation;
+    internal string VolumePath => media.VolumePath;
+    internal CancellationToken Token => expiry.Token;
+
     internal static FieldVisit? Open(string root)
     {
         using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
@@ -19,53 +27,123 @@ internal sealed class FieldVisit(UsbIssue issue, byte[] manifest, ECDsa signer) 
             return null;
         if (policy is null || !Guid.TryParse(policy.GetValue("WorkstationId") as string, out var workstation))
             throw new InvalidDataException("This USB needs workstation enrollment.");
-        foreach (string folder in new[] { "verification", "definitions", "identity", "results" })
-            CheckDirectory(Path.Combine(root, folder));
+        var media = DockMedia.FindAll().SingleOrDefault();
+        if (media is null || !string.Equals(media.Root, root, StringComparison.OrdinalIgnoreCase))
+            throw new IOException("Connect exactly one registered removable VAXDRIVE USB.");
+        root = media.VolumePath;
+        verification = Path.Combine(root, "verification");
+        string checkpointDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "VaxDrive", "field-visit-checkpoints");
+        var clock = new VisitClock(Path.Combine(checkpointDirectory, "clock.checkpoint"), TimeProvider.System);
+        VisitExpiryMonitor? expiry = null;
+        try
+        {
+            CheckLayout(root);
 
-        using var store = new X509Store(StoreName.My, StoreLocation.LocalMachine);
-        store.Open(OpenFlags.ReadOnly | OpenFlags.OpenExistingOnly);
-        using var issuer = Resolve(store, policy.GetValue("IssuerCertificateSha256") as string);
-        using var worker = Resolve(store, policy.GetValue("WorkstationCertificateSha256") as string);
-        using var publicKey = issuer.GetECDsaPublicKey() ?? throw new CryptographicException("Missing issuer key.");
-        byte[] payload = Read(Path.Combine(verification, "manifest.json"), 16384);
-        var candidate = JsonSerializer.Deserialize<UsbIssue>(payload) ?? throw new InvalidDataException("Missing visit.");
-        var issue = SignedUsbRecords.VerifyIssue(payload, Read(Path.Combine(verification, "manifest.sig"), 64),
-            publicKey, candidate.MediaId, 1, DateTimeOffset.UtcNow);
-        using var workerKey = worker.GetECDsaPublicKey() ?? throw new CryptographicException("Missing workstation key.");
-        if (issue.Version != 2 || issue.WorkstationId != workstation ||
-            issue.WorkstationKeyDigest != SignedUsbRecords.KeyDigest(workerKey) || issue.AccessDigest is null)
-            throw new InvalidDataException("Visit requires a valid assignment and access code.");
-        byte[] registration = Read(Path.Combine(root, "identity", "registration.cert"), SignedUsbRecords.MaximumRegistrationBytes);
-        if (issue.RegistrationDigest != Convert.ToHexString(SHA256.HashData(registration)))
-            throw new InvalidDataException("The signed registration differs from the checkout.");
-        using var definitions = File.OpenRead(Path.Combine(root, "definitions", "definitions.enc"));
+            using var store = new X509Store(StoreName.My, StoreLocation.LocalMachine);
+            store.Open(OpenFlags.ReadOnly | OpenFlags.OpenExistingOnly);
+            using var issuer = Resolve(store, policy.GetValue("IssuerCertificateSha256") as string);
+            using var worker = Resolve(store, policy.GetValue("WorkstationCertificateSha256") as string);
+            using var publicKey = issuer.GetECDsaPublicKey() ?? throw new CryptographicException("Missing issuer key.");
+            byte[] payload = Read(Path.Combine(verification, "manifest.json"), 16384);
+            var candidate = JsonSerializer.Deserialize<UsbIssue>(payload) ?? throw new InvalidDataException("Missing visit.");
+            byte[] signature = Read(Path.Combine(verification, "manifest.sig"), 64);
+            var issue = SignedUsbRecords.VerifyIssue(payload, signature, publicKey, candidate.MediaId, 1, clock.Observe());
+            using var workerKey = worker.GetECDsaPublicKey() ?? throw new CryptographicException("Missing workstation key.");
+            if (issue.Version != 2 || issue.WorkstationId != workstation ||
+                issue.WorkstationKeyDigest != SignedUsbRecords.KeyDigest(workerKey) || issue.AccessDigest is null)
+                throw new InvalidDataException("Visit requires a valid assignment and access code.");
+            byte[] registration = Read(Path.Combine(root, "identity", "registration.cert"), SignedUsbRecords.MaximumRegistrationBytes);
+            if (issue.RegistrationDigest != Convert.ToHexString(SHA256.HashData(registration)))
+                throw new InvalidDataException("The signed registration differs from the checkout.");
+            using var definitions = new MemoryStream(Read(Path.Combine(root, "definitions", "definitions.enc"), 8388608), writable: false);
+            if (!issue.Database.Matches(definitions))
+                throw new InvalidDataException("The definition package differs from the signed visit.");
+            if (Directory.EnumerateFileSystemEntries(Path.Combine(root, "results")).Any())
+                throw new IOException("Return the existing results to Dock before starting a new visit.");
+
+            ConfirmEmployee(issue);
+            expiry = new VisitExpiryMonitor(clock, issue.ExpiresAt);
+            VisitCodeAttempts.Prompt(issue, checkpointDirectory, expiry);
+            var visit = new FieldVisit(issue, payload, signature, worker.GetECDsaPrivateKey()
+                ?? throw new CryptographicException("Missing workstation signing key."), media, clock, expiry, checkpointDirectory);
+            return visit;
+        }
+        catch
+        {
+            expiry?.Dispose();
+            clock.Dispose();
+            throw;
+        }
+    }
+
+    private static void ConfirmEmployee(UsbIssue issue)
+    {
+        if (issue.EmployeeReference is not { } employee)
+            throw new InvalidDataException("The signed visit has no employee assignment. Return to Dock for reissue.");
+        using var identity = WindowsIdentity.GetCurrent();
+        if (!identity.IsAuthenticated || identity.IsAnonymous || identity.IsGuest || identity.IsSystem || identity.User is null)
+            throw new UnauthorizedAccessException("An authenticated Windows employee account is required.");
+        string sid = identity.User.Value;
+        if (SignedUsbRecords.EmployeeMatches(employee, sid, null)) return;
+        using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+        using var mappings = machine.OpenSubKey(@"SOFTWARE\Policies\VaxDrive\UsbCheckout\OperatorMappings");
+        if (!SignedUsbRecords.EmployeeMatches(employee, sid, mappings?.GetValue(employee) as string))
+            throw new UnauthorizedAccessException("This Windows account is not assigned to the signed visit.");
+    }
+
+    internal void ConfirmActive()
+    {
+        expiry.ConfirmActive();
+        ConfirmEmployee(issue);
+        if (!media.IsPresent() || !DockMedia.IsOnlyCandidate(media, DockMedia.FindAll()))
+            throw new IOException("USB selection changed.");
+    }
+
+    internal void Screen()
+    {
+        ConfirmActive();
+        string? blocked = new UsbMalwareGate().RunAsync(media, (_, _) => Task.CompletedTask, expiry.Token,
+            () => { ConfirmActive(); return null; }).GetAwaiter().GetResult();
+        if (blocked is not null) throw new IOException(blocked);
+    }
+
+    private void ConfirmFiles()
+    {
+        ConfirmActive();
+        CheckLayout(VolumePath);
+        if (!Read(Path.Combine(VolumePath, "verification", "manifest.json"), 16384).AsSpan().SequenceEqual(manifest) ||
+            !Read(Path.Combine(VolumePath, "verification", "manifest.sig"), 64).AsSpan().SequenceEqual(signature) ||
+            issue.RegistrationDigest != Convert.ToHexString(SHA256.HashData(Read(
+                Path.Combine(VolumePath, "identity", "registration.cert"), SignedUsbRecords.MaximumRegistrationBytes))))
+            throw new IOException("Signed field visit metadata changed.");
+        using var definitions = new MemoryStream(Read(Path.Combine(VolumePath, "definitions", "definitions.enc"), 8388608), writable: false);
         if (!issue.Database.Matches(definitions))
             throw new InvalidDataException("The definition package differs from the signed visit.");
-        if (Directory.EnumerateFileSystemEntries(Path.Combine(root, "results")).Any())
-            throw new IOException("Return the existing results to Dock before starting a new visit.");
+        if (Directory.EnumerateFileSystemEntries(Path.Combine(VolumePath, "results")).Any())
+            throw new IOException("Return the existing results to Dock before scanning.");
+    }
 
-        Console.WriteLine($"Visit expires {issue.ExpiresAt:u}.");
-        if (Console.IsInputRedirected)
-            throw new InvalidOperationException("Enter the visit code at the local console.");
-        for (int attempt = 0; attempt < 3; attempt++)
+    private static FileStream ReserveLocally(string directory, UsbIssue issue)
+    {
+        string path = Path.Combine(directory, $"{issue.MediaId:N}.checkpoint");
+        var file = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        try
         {
-            Console.Write("Visit code: ");
-            var input = new System.Text.StringBuilder(32);
-            while (true)
+            if (file.Length != 0)
             {
-                var key = Console.ReadKey(true);
-                if (key.Key == ConsoleKey.Enter) break;
-                if (key.Key == ConsoleKey.Escape) throw new OperationCanceledException("Canceled.");
-                if (key.Key == ConsoleKey.Backspace && input.Length > 0) input.Length--;
-                if (char.IsAsciiHexDigit(key.KeyChar) && input.Length < 32) input.Append(key.KeyChar);
+                if (file.Length != sizeof(long)) throw new InvalidDataException("Invalid local visit checkpoint.");
+                Span<byte> previous = stackalloc byte[sizeof(long)];
+                file.ReadExactly(previous);
+                if (BitConverter.ToInt64(previous) >= issue.Sequence)
+                    throw new InvalidDataException("This visit sequence was already used on this account.");
             }
-            Console.WriteLine();
-            if (DateTimeOffset.UtcNow >= issue.ExpiresAt) break;
-            if (SignedUsbRecords.AcceptsCode(issue, input.ToString()))
-                return new FieldVisit(issue, payload, worker.GetECDsaPrivateKey()
-                    ?? throw new CryptographicException("Missing workstation signing key."));
+            file.Position = 0;
+            file.Write(BitConverter.GetBytes(issue.Sequence));
+            file.Flush(flushToDisk: true);
+            return file;
         }
-        throw new UnauthorizedAccessException("Visit code rejected or expired.");
+        catch { file.Dispose(); throw; }
     }
 
     private static X509Certificate2 Resolve(X509Store store, string? pin)
@@ -76,6 +154,30 @@ internal sealed class FieldVisit(UsbIssue issue, byte[] manifest, ECDsa signer) 
             && c.NotBefore.ToUniversalTime() <= now && now < c.NotAfter.ToUniversalTime());
     }
 
+    private static void CheckLayout(string root)
+    {
+        string[] required = ["identity", "definitions", "verification", "results"];
+        string[] optional = ["System Volume Information", ".Spotlight-V100", ".fseventsd", "$RECYCLE.BIN"];
+        CheckEntries(root, required, optional, directories: true);
+        CheckEntries(Path.Combine(root, "identity"), ["registration.cert"], [], directories: false);
+        CheckEntries(Path.Combine(root, "definitions"), ["definitions.enc", "inventory.json", "inventory.json.sig.json"], [], directories: false);
+        CheckEntries(Path.Combine(root, "verification"), ["manifest.json", "manifest.sig"], [], directories: false);
+        CheckEntries(Path.Combine(root, "results"), [], [], directories: false);
+    }
+
+    private static void CheckEntries(string directory, string[] required, string[] optional, bool directories)
+    {
+        CheckDirectory(directory);
+        var remaining = new HashSet<string>(required, StringComparer.Ordinal);
+        foreach (var entry in new DirectoryInfo(directory).EnumerateFileSystemInfos())
+            if (entry.Attributes.HasFlag(FileAttributes.ReparsePoint) ||
+                entry.Attributes.HasFlag(FileAttributes.Directory) != directories ||
+                (!remaining.Remove(entry.Name) && !optional.Contains(entry.Name)))
+                throw new InvalidDataException("Unexpected field USB content.");
+        if (remaining.Count != 0)
+            throw new InvalidDataException("Required field USB content is missing.");
+    }
+
     private static void CheckDirectory(string directory)
     {
         if ((File.GetAttributes(directory) & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != FileAttributes.Directory)
@@ -84,6 +186,8 @@ internal sealed class FieldVisit(UsbIssue issue, byte[] manifest, ECDsa signer) 
 
     private static byte[] Read(string path, int limit)
     {
+        if ((File.GetAttributes(path) & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
+            throw new IOException("Invalid visit record file.");
         using var file = File.OpenRead(path);
         if (file.Length <= 0 || file.Length > limit)
             throw new InvalidDataException("Invalid visit record length.");
@@ -92,13 +196,29 @@ internal sealed class FieldVisit(UsbIssue issue, byte[] manifest, ECDsa signer) 
         return bytes;
     }
 
+    internal DefinitionPack LoadDefinitions()
+    {
+        ConfirmFiles();
+        return EncryptedDefinitionPack.Load(Path.Combine(VolumePath, "definitions"), issue, clock.ConfirmActive(issue.ExpiresAt));
+    }
+
     internal void CheckStart(DefinitionPack? pack)
     {
-        if (pack is null || pack.PackVersion != issue.DatabaseVersion || DateTimeOffset.UtcNow >= issue.ExpiresAt)
+        ConfirmFiles();
+        if (pack is null || pack.PackVersion != issue.DatabaseVersion)
             throw new InvalidDataException("Visit expired or definition verification failed.");
+        _reservation = ReserveLocally(checkpointDirectory, issue);
     }
 
     internal void Save(ScanResult result, string directory, Vax2RecipientKey recipient, byte[] build)
+    {
+        ConfirmFiles();
+        PublishResult(issue, manifest, signer, result, directory, recipient, build, expiry.BeginPublication,
+            () => { if (!media.IsPresent()) throw new IOException("USB selection changed during publication."); });
+    }
+
+    internal static void PublishResult(UsbIssue issue, byte[] manifest, ECDsa signer, ScanResult result, string directory,
+        Vax2RecipientKey recipient, byte[] build, Action authorize, Action confirmMedia)
     {
         CheckDirectory(directory);
         if (Directory.EnumerateFileSystemEntries(directory).Any() ||
@@ -112,6 +232,7 @@ internal sealed class FieldVisit(UsbIssue issue, byte[] manifest, ECDsa signer) 
             var receipt = SignedUsbRecords.SignReceipt(issue, manifest, issue.WorkstationId!.Value, id, 1, null, encrypted, signer);
             void Publish(string suffix, byte[] bytes)
             {
+                confirmMedia();
                 string target = Path.Combine(directory, id.ToString("N") + suffix);
                 string temp = target + ".tmp";
                 using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
@@ -120,7 +241,11 @@ internal sealed class FieldVisit(UsbIssue issue, byte[] manifest, ECDsa signer) 
                     stream.Flush(true);
                 }
                 File.Move(temp, target);
+                using var readBack = File.OpenRead(target);
+                if (readBack.Length != bytes.Length || !CryptographicOperations.FixedTimeEquals(SHA256.HashData(readBack), SHA256.HashData(bytes)))
+                    throw new IOException("Published field result read-back differs.");
             }
+            authorize();
             Publish(".vax", encrypted);
             Publish(".receipt.sig", receipt.Signature);
             Publish(".receipt.json", receipt.Payload);
@@ -128,5 +253,11 @@ internal sealed class FieldVisit(UsbIssue issue, byte[] manifest, ECDsa signer) 
         finally { CryptographicOperations.ZeroMemory(json); }
     }
 
-    public void Dispose() => signer.Dispose();
+    public void Dispose()
+    {
+        expiry.Dispose();
+        clock.Dispose();
+        _reservation?.Dispose();
+        signer.Dispose();
+    }
 }

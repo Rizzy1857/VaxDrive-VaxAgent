@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using Microsoft.Data.Sqlite;
@@ -151,6 +151,91 @@ public partial class UsbRegistryWindow : Window
         }
     }
 
+    private async void ReconcileExpired_Click(object sender, RoutedEventArgs e)
+    {
+        using var cancellation = new CancellationTokenSource();
+        void Cancel(object? source, EventArgs args) => cancellation.Cancel();
+        Closed += Cancel;
+        try
+        {
+            App.Session.ConfirmRegistrationAccess();
+            if (Registrations.SelectedItem is not UsbRegistration { Status: "Active" } selected ||
+                App.UsbVisits is not { } visits)
+                throw new InvalidDataException("Select an active USB registration.");
+            var candidates = DockMedia.FindAll().Take(2).ToArray();
+            if (candidates.Length != 1 || !string.Equals(candidates[0].VolumePath, selected.VolumePath, StringComparison.OrdinalIgnoreCase))
+                throw new IOException("Connect only the selected registered VAXDRIVE.");
+            var media = candidates[0];
+            var visit = visits.FindReturnVisit(media.VolumePath) ?? throw new InvalidDataException("No open visit.");
+            string reason = Reason.Text.Trim();
+            if (reason.Length == 0)
+                throw new ArgumentException("Enter a reconciliation reason.");
+            if (MessageBox.Show(this, $"Screen and reconcile visit {visit.Id:N} only if it is expired and no evidence exists? No USB files will be removed by this action.",
+                "Confirm expired visit reconciliation", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK)
+                return;
+            IsEnabled = false;
+            StatusText.Text = $"Screening with {App.UsbGate.ScannerNames}�";
+            string? failure = await App.UsbGate.RunAsync(media, (_, token) => Task.Run(() =>
+                UsbReturnImport.CloseExpiredEmptyVisit(visits, media, visit.Id, reason, token), token),
+                cancellation.Token, () => DockMedia.IsOnlyCandidate(media, DockMedia.FindAll()) &&
+                    _registry.StatusFor(media.VolumePath) == "Active" ? null : "USB selection or registration changed.");
+            StatusText.Text = failure ?? "Expired empty visit reconciled. Use Prepare returned USB before checking out again.";
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is SqliteException or IOException or InvalidDataException or UnauthorizedAccessException
+            or System.Security.SecurityException or ArgumentException)
+        {
+            StatusText.Text = $"Reconciliation blocked. {ex.Message}";
+        }
+        finally
+        {
+            Closed -= Cancel;
+            IsEnabled = true;
+            Registrations.ItemsSource = _registry.List();
+        }
+    }
+
+    private async void PrepareReturned_Click(object sender, RoutedEventArgs e)
+    {
+        using var cancellation = new CancellationTokenSource();
+        void Cancel(object? source, EventArgs args) => cancellation.Cancel();
+        Closed += Cancel;
+        try
+        {
+            App.Session.ConfirmRegistrationAccess();
+            if (Registrations.SelectedItem is not UsbRegistration { Status: "Active" } selected ||
+                App.UsbVisits is not { } visits)
+                throw new InvalidDataException("Select an active USB registration.");
+            var candidates = DockMedia.FindAll().Take(2).ToArray();
+            if (candidates.Length != 1 || !string.Equals(candidates[0].VolumePath, selected.VolumePath, StringComparison.OrdinalIgnoreCase))
+                throw new IOException("Connect only the selected registered VAXDRIVE.");
+            var media = candidates[0];
+            var closed = visits.ReadClosedMetadata(media.VolumePath)
+                ?? throw new InvalidDataException("Reconcile and close the visit before preparing the USB.");
+            if (MessageBox.Show(this, $"Screen and remove only the {closed.Files.Count} verified manifest and receipt files for closed visit {closed.VisitId:N}?",
+                "Confirm closed visit cleanup", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK)
+                return;
+            IsEnabled = false;
+            StatusText.Text = "Screening the USB before verified cleanup...";
+            string? failure = await App.UsbGate.RunAsync(media, (_, token) => Task.Run(() =>
+                UsbClosedVisitRetirement.Retire(media, closed.VisitId, visits, _registry, App.Session, token), token),
+                cancellation.Token, () => DockMedia.IsOnlyCandidate(media, DockMedia.FindAll()) &&
+                    _registry.StatusFor(media.VolumePath) == "Active" ? null : "USB selection or registration changed.");
+            StatusText.Text = failure ?? "Closed metadata retired. USB is ready for a new checkout.";
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is SqliteException or IOException or InvalidDataException or UnauthorizedAccessException
+            or System.Security.SecurityException or ArgumentException or System.Security.Cryptography.CryptographicException)
+        {
+            StatusText.Text = $"Cleanup blocked or incomplete. {ex.Message}";
+        }
+        finally
+        {
+            Closed -= Cancel;
+            IsEnabled = true;
+            Registrations.ItemsSource = _registry.List();
+        }
+    }
     private void Retire_Click(object sender, RoutedEventArgs e) => UpdateRegistry(() =>
     {
         if (Registrations.SelectedItem is not UsbRegistration registration)

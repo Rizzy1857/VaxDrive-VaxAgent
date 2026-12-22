@@ -29,16 +29,16 @@ public sealed class VaxFileWriterTests
                 station, SignedUsbRecords.KeyDigest(worker));
             var signed = SignedUsbRecords.SignIssue(issue, issuer, now);
             File.WriteAllBytes(Path.Combine(verification.FullName, "manifest.json"), signed.Payload);
-            using var visit = new FieldVisit(issue, signed.Payload, worker);
+
             var scan = new ScanResult();
-            visit.Save(scan, results, recipient, SHA256.HashData([1]));
+            FieldVisit.PublishResult(issue, signed.Payload, worker, scan, results, recipient, SHA256.HashData([1]), () => { }, () => { });
             string prefix = Path.Combine(results, Guid.Parse(scan.ScanId).ToString("N"));
             var receipt = SignedUsbRecords.VerifyReceiptAndResult(File.ReadAllBytes(prefix + ".receipt.json"),
                 File.ReadAllBytes(prefix + ".receipt.sig"), worker, issue,
                 Convert.ToHexString(SHA256.HashData(signed.Payload)), station, 1, null,
                 File.ReadAllBytes(prefix + ".vax"));
             Assert.Equal(Guid.Parse(scan.ScanId), receipt.ScanId);
-            Assert.Throws<IOException>(() => visit.Save(scan, results, recipient, SHA256.HashData([1])));
+            Assert.Throws<IOException>(() => FieldVisit.PublishResult(issue, signed.Payload, worker, scan, results, recipient, SHA256.HashData([1]), () => { }, () => { }));
         }
         finally { root.Delete(true); }
     }

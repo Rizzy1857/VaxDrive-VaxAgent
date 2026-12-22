@@ -25,6 +25,7 @@ public partial class Dashboard : Window
             SignInHistoryButton.Visibility = Visibility.Visible;
         UsbCheckoutButton.Visibility = App.UsbPilotEnabled && App.Session.Allows(DockPermission.MaintainMedia)
             ? Visibility.Visible : Visibility.Collapsed;
+        PersonalVisitsButton.Visibility = UsbCheckoutButton.Visibility;
         if (!App.Session.Allows(DockPermission.Intelligence))
             ApiSettings.Visibility = Visibility.Collapsed;
         if (!App.Session.Allows(DockPermission.Review))
@@ -48,6 +49,19 @@ public partial class Dashboard : Window
         };
     }
 
+    private void PersonalVisits_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            App.Session.ConfirmMediaAccess();
+            if (App.UsbVisits is { } visits)
+                new PersonalVisitsWindow(visits) { Owner = this }.ShowDialog();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            UsbStatusText.Text = $"Personal visit history unavailable. {ex.Message}";
+        }
+    }
     private void SignOut_Click(object sender, RoutedEventArgs e)
     {
         ((App)Application.Current).SignOutOfDock();

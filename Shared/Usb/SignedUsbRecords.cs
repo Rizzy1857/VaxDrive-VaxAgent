@@ -11,7 +11,8 @@ internal sealed record UsbIssue(int Version, Guid MediaId, Guid VisitId, long Se
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? WorkstationId = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? WorkstationKeyDigest = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AccessDigest = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RegistrationDigest = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RegistrationDigest = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? EmployeeReference = null);
 
 internal sealed record UsbReceipt(int Version, Guid WorkstationId, Guid VisitId, Guid ScanId,
     string IssueDigest, long Sequence, string? PreviousReceiptDigest, UsbFile Result);
@@ -85,11 +86,18 @@ internal static class SignedUsbRecords
         return registration;
     }
 
+    internal static string EmployeeReference(string sid) =>
+        Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("VaxDrive employee v1\0" + sid.ToUpperInvariant())));
+
+    internal static bool EmployeeMatches(string reference, string currentSid, string? mappedSid) =>
+        string.Equals(reference, EmployeeReference(currentSid), StringComparison.Ordinal) ||
+        string.Equals(mappedSid, currentSid, StringComparison.Ordinal);
+
     internal static string AccessDigest(Guid visit, string code) =>
         Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{visit:N}/{code}")));
 
     internal static bool AcceptsCode(UsbIssue issue, string code) =>
-        issue.AccessDigest is { Length: 64 } digest && code.Length == 32 &&
+        issue.AccessDigest is { Length: 64 } digest && digest.All(char.IsAsciiHexDigit) && code.Length == 32 && code.All(char.IsAsciiHexDigit) &&
         CryptographicOperations.FixedTimeEquals(Convert.FromHexString(digest),
             Convert.FromHexString(AccessDigest(issue.VisitId, code.ToUpperInvariant())));
 
@@ -122,16 +130,19 @@ internal static class SignedUsbRecords
     {
         bool validAssignment = issue.Version switch
         {
-            1 => issue.WorkstationId is null && issue.WorkstationKeyDigest is null,
-            2 => issue.WorkstationId.GetValueOrDefault() != Guid.Empty && IsDigest(issue.WorkstationKeyDigest),
+            1 => issue.WorkstationId is null && issue.WorkstationKeyDigest is null && issue.EmployeeReference is null,
+            2 => issue.WorkstationId.GetValueOrDefault() != Guid.Empty && IsDigest(issue.WorkstationKeyDigest) &&
+                (issue.EmployeeReference is null || IsDigest(issue.EmployeeReference)),
             _ => false
         };
         if (!validAssignment || expectedMediaId == Guid.Empty || issue.MediaId != expectedMediaId ||
             issue.VisitId == Guid.Empty || issue.Sequence <= 0 || issue.Sequence < minimumSequence ||
-            issue.IssuedAt > now || issue.ExpiresAt <= now ||
+            issue.ExpiresAt <= issue.IssuedAt ||
             string.IsNullOrWhiteSpace(issue.DatabaseVersion) || issue.DatabaseVersion.Length > 128)
             throw new InvalidDataException("The USB issue does not match the current authorization.");
 
+        if (issue.IssuedAt > now) throw new InvalidDataException("The signed USB visit starts in the future.");
+        if (issue.ExpiresAt <= now) throw new InvalidDataException("Signed USB visit expired. Return to Dock for reconciliation and reissue.");
         ValidateFile(issue.Database, "definitions.enc");
     }
 

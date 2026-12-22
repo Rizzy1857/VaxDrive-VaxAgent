@@ -20,12 +20,15 @@ public sealed class ScanOrchestrator
         if (_overallDeadline <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(overallDeadline));
     }
 
-    public ScanResult RunAll(ScanContext context)
+    public ScanResult RunAll(ScanContext context, CancellationToken cancellationToken = default,
+        Action? confirmAuthorization = null)
     {
         var overall = Stopwatch.StartNew();
 
         foreach (ICheck check in _checks)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            confirmAuthorization?.Invoke();
             TimeSpan remaining = _overallDeadline - overall.Elapsed;
             if (remaining <= TimeSpan.Zero)
             {
@@ -35,7 +38,7 @@ public sealed class ScanOrchestrator
 
             ScanContext isolated = context.CreateIsolatedSnapshot();
             var module = Stopwatch.StartNew();
-            using var cts = new CancellationTokenSource();
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             CheckResult? checkResult = null;
             Exception? unhandled = null;
 
@@ -50,7 +53,24 @@ public sealed class ScanOrchestrator
             };
             worker.Start();
 
-            if (!worker.Join(remaining))
+            bool finished = false;
+            while (remaining > TimeSpan.Zero && !cancellationToken.IsCancellationRequested)
+            {
+                TimeSpan wait = remaining < TimeSpan.FromMilliseconds(100) ? remaining : TimeSpan.FromMilliseconds(100);
+                if (worker.Join(wait))
+                {
+                    finished = true;
+                    break;
+                }
+                remaining = _overallDeadline - overall.Elapsed;
+            }
+            if (cancellationToken.IsCancellationRequested)
+            {
+                cts.Cancel();
+                worker.Join(TimeSpan.FromMilliseconds(250));
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+            if (!finished)
             {
                 cts.Cancel();
                 worker.Join(TimeSpan.FromMilliseconds(250));
@@ -77,6 +97,8 @@ public sealed class ScanOrchestrator
             RecordOutcome(context, check.Name, "succeeded", module.ElapsedMilliseconds, null);
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
+        confirmAuthorization?.Invoke();
         int succeeded = context.Result.ModuleOutcomes.Count(x => x.Status == "succeeded");
         context.Result.ScanCompleteness = _checks.Count == 0
             ? "0%"

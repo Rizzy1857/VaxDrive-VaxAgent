@@ -6,6 +6,7 @@ using System.Security.Cryptography.X509Certificates;
 using Microsoft.Win32;
 using VaxDrive.Models;
 using VaxDrive.Shared.Evidence;
+using VaxDrive.Shared.Usb;
 
 namespace VaxDrive.Shared.Definitions;
 
@@ -33,17 +34,19 @@ internal static class EncryptedDefinitionPack
         }
     }
 
-    internal static DefinitionPack Load(string directory)
+    internal static DefinitionPack Load(string directory, UsbIssue? visit = null, DateTimeOffset? observedAt = null)
     {
         var loader = new TrustedDefinitionPackLoader();
         byte[] Read(string name, long limit) =>
             TrustedDefinitionPackLoader.ReadBounded(Path.Combine(directory, name), limit);
         byte[] encrypted = Read("definitions.enc", 8388608);
         using var stream = new MemoryStream(encrypted, writable: false);
-        var now = DateTimeOffset.UtcNow;
+        var now = observedAt ?? DateTimeOffset.UtcNow;
         var inventory = UsbDefinitionInventory.Verify(loader,
             Read("inventory.json", TrustedDefinitionPackLoader.MaximumSignatureBytes),
             Read("inventory.json.sig.json", TrustedDefinitionPackLoader.MaximumSignatureBytes), stream, now);
+        if (visit is not null && (inventory.Database != visit.Database || inventory.PackVersion != visit.DatabaseVersion || inventory.ExpiresAt < visit.ExpiresAt))
+            throw new InvalidDataException("The loaded encrypted definition package differs from the signed visit.");
 
         using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
         using var policy = machine.OpenSubKey(@"SOFTWARE\Policies\VaxDrive\Definitions");

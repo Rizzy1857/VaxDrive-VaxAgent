@@ -27,9 +27,10 @@ public static class Program
             string drivePath = GetDrivePath(args);
             var volume = UsbEjection.Capture(drivePath);
             using var visit = FieldVisit.Open(drivePath);
+            visit?.Screen();
             using var recipient = useVax2 || visit is not null ? WindowsVax2Recipients.OpenEncryptionKey() : null;
-            string defsPath = Path.Combine(drivePath, "definitions", "definitions.json");
-            string resultsPath = Path.Combine(drivePath, "results");
+            string defsPath = Path.Combine(visit?.VolumePath ?? drivePath, "definitions", "definitions.json");
+            string resultsPath = Path.Combine(visit?.VolumePath ?? drivePath, "results");
 
             if (!Directory.Exists(resultsPath))
             {
@@ -38,7 +39,7 @@ public static class Program
 
             // 2. Load Definitions
             var loader = new DefinitionLoader();
-            DefinitionPack? pack = loader.Load(defsPath);
+            DefinitionPack? pack = visit is null ? loader.Load(defsPath) : visit.LoadDefinitions();
             visit?.CheckStart(pack);
             if (pack == null)
             {
@@ -75,7 +76,8 @@ public static class Program
 
             // 5. Run Orchestrator
             var orchestrator = new ScanOrchestrator(checks);
-            ScanResult result = orchestrator.RunAll(context);
+            ScanResult result = orchestrator.RunAll(context, visit?.Token ?? default,
+                visit is null ? null : visit.ConfirmActive);
 
             // 6. Crypto & Output
             var writer = new VaxFileWriter();

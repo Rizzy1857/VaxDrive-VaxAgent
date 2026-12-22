@@ -7,6 +7,11 @@ namespace VaxDrive.VaxDock.Services;
 internal static class ClamIsolation
 {
     internal const int MaxBytes = 16 * 1024 * 1024;
+    private static readonly HashSet<string> ProtectedRoots = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "identity", "definitions", "verification", "results", "System Volume Information",
+        "$RECYCLE.BIN", ".Spotlight-V100", ".fseventsd"
+    };
 
     internal static IEnumerable<string> Candidates(string report, string root)
     {
@@ -19,6 +24,9 @@ internal static class ClamIsolation
             string relative = line[root.Length..end];
             if (relative.Any(c => char.IsControl(c) || "/:*?\"<>|".Contains(c)) ||
                 relative.Split('\\').Any(s => s.Length == 0 || s.EndsWith('.') || s.EndsWith(' '))) continue;
+            string top = relative.Split('\\')[0];
+            if (ProtectedRoots.Contains(top) || top.StartsWith(".vax-definitions-", StringComparison.OrdinalIgnoreCase))
+                continue;
             yield return relative;
         }
     }

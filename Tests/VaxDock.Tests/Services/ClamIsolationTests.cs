@@ -20,6 +20,10 @@ public sealed class ClamIsolationTests
             E:\folder\file: Sample FOUND
             E:\a\.\b: Sample FOUND
             E:\x/y: Sample FOUND
+            E:\results\scan.vax: Sample FOUND
+            E:\verification\manifest.json: Sample FOUND
+            E:\identity\registration.cert: Sample FOUND
+            E:\definitions\definitions.enc: Sample FOUND
             """;
         Assert.Equal([@"folder\file"], ClamIsolation.Candidates(report, @"E:\"));
         Assert.False(UsbMalwareGate.ConfirmedInput("stdin: Heuristics.Limits.Exceeded.MaxScanSize FOUND"));
@@ -107,7 +111,7 @@ public sealed class ClamIsolationTests
     [WindowsOnly]
     public async Task WindowsRecoversArchivedBytesAfterVerifiedHandleRemoval()
     {
-        var folder = Directory.CreateTempSubdirectory("VaxVault");
+        var folder = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "VaxVault-" + Guid.NewGuid().ToString("N")));
         string sample = Path.Combine(folder.FullName, "sample.txt");
         string database = Path.Combine(folder.FullName, "vault.db");
         try

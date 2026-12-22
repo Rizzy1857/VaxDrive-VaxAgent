@@ -1,6 +1,7 @@
 using System.Security;
 using System.Security.Principal;
 using Microsoft.Win32;
+using VaxDrive.Shared.Usb;
 
 namespace VaxDrive.VaxDock.Services;
 
@@ -29,12 +30,14 @@ internal sealed class DockSession
     private DockSession(string name, DockPermission permissions, bool managed, string roleSummary = "Engineering")
     {
         Name = name;
+        EmployeeReference = SignedUsbRecords.EmployeeReference(name);
         _permissions = permissions;
         Managed = managed;
         RoleSummary = roleSummary;
     }
 
     internal string Name { get; }
+    internal string EmployeeReference { get; private init; }
     internal bool Managed { get; }
     internal string RoleSummary { get; }
     internal bool DevelopmentPublisher { get; private init; }
@@ -62,7 +65,7 @@ internal sealed class DockSession
     internal void VerifyManagedMediaAccess(DockSession current, DockPermission required = DockPermission.MaintainMedia)
     {
         if (!current.Managed || !string.Equals(Name, current.Name, StringComparison.OrdinalIgnoreCase) ||
-            !current.Allows(required))
+            !current.Allows(required) || EmployeeReference != current.EmployeeReference)
             throw new SecurityException("Your Windows account or USB permissions changed. Reopen Dock to continue.");
     }
 
@@ -87,7 +90,7 @@ internal sealed class DockSession
                 new System.IO.FileInfo(file).Length <= 256 &&
                 System.IO.File.ReadAllText(file).Trim() == identity.User.Value)
                 return new DockSession(identity.Name, All & ~DockPermission.Publish, true,
-                    "Administrator, Publisher (development only)") { DevelopmentPublisher = true };
+                    "Administrator, Publisher (development only)") { DevelopmentPublisher = true, EmployeeReference = SignedUsbRecords.EmployeeReference(identity.User.Value) };
 #endif
             throw new SecurityException("Dock access is not configured. Ask IT to assign a Windows group under DockAccess.");
         }
@@ -109,10 +112,10 @@ internal sealed class DockSession
                 roles.Add(name);
         }
 
-        return FromRoles(identity.Name, roles);
+        return FromRoles(identity.Name, roles, identity.User.Value);
     }
 
-    internal static DockSession FromRoles(string name, IEnumerable<string> roles)
+    internal static DockSession FromRoles(string name, IEnumerable<string> roles, string? sid = null)
     {
         DockPermission permissions = 0;
         bool publisher = false;
@@ -145,6 +148,7 @@ internal sealed class DockSession
         if (publisher)
             permissions |= DockPermission.Publish;
 
-        return new DockSession(name, permissions, true, string.Join(", ", assignedRoles));
+        return new DockSession(name, permissions, true, string.Join(", ", assignedRoles))
+        { EmployeeReference = SignedUsbRecords.EmployeeReference(sid ?? name) };
     }
 }

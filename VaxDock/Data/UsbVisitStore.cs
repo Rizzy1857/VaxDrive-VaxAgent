@@ -13,15 +13,45 @@ internal sealed record PendingUsbCleanup(Guid VisitId, long Sequence, Guid ScanI
 
 internal sealed record UsbReturnVisit(Guid Id, byte[] Issue, byte[] Signature, byte[] WorkstationKey);
 internal sealed record UsbClosureCheckpoint(Guid VisitId, long Sequence, string ReceiptDigest);
+internal sealed record ClosedUsbMetadata(Guid VisitId, IReadOnlyDictionary<string, byte[]> Files, bool CleanupStarted, bool CleanupCompleted);
 internal sealed record StoredUsbReceipt(byte[] Payload, byte[] Signature, bool Retired);
 
 internal sealed record UsbVisitSummary(string VisitId, string WorkstationId, long Verified, long Retired,
     string? ClosedAt, string? ClosedBy, string? LatestArchivedBy, long IssueSequence,
-    string? ReservedBy, string? IssuedAtUtc, string? ExpiresAtUtc, string? IssuerKeyDigest, string? IssueDigest)
+    string? ReservedBy, string? IssuedAtUtc, string? ExpiresAtUtc, string? IssuerKeyDigest, string? IssueDigest, bool ExpiredEmptyClosure = false)
 {
-    public string Status => ClosedAt != null ? "Closed" : Verified == 0 ? "Reserved" :
+    public string Status => ClosedAt != null ? (ExpiredEmptyClosure ? "Expired - no evidence" : "Closed") :
+        DateTimeOffset.TryParse(ExpiresAtUtc, out var expiry) && expiry <= DateTimeOffset.UtcNow ? "Overdue - reconcile" : Verified == 0 ? "Reserved" :
         Verified > Retired ? "Cleanup pending" : "Awaiting closure";
 }
+
+internal sealed record EmployeeVisitSummary(string AssetLabel, string MediaId, string VisitId, string WorkstationId,
+    string? IssuedAtUtc, string? ExpiresAtUtc, string? ClosedAt, long Verified, long Retired, bool ExpiredEmpty)
+{
+    public string Status { get; } = ClosedAt is not null ? (ExpiredEmpty ? "Expired - no evidence" : "Closed") :
+        DateTimeOffset.TryParse(ExpiresAtUtc, out var expiry) && expiry <= DateTimeOffset.UtcNow ? "Overdue - reconcile" :
+        Verified == 0 ? "Checked out" : Verified > Retired ? "Cleanup pending" : "Awaiting closure";
+
+    public string IssuedDisplay => FormatDate(IssuedAtUtc);
+    public string ExpiresDisplay => FormatDate(ExpiresAtUtc);
+
+    public string Remaining
+    {
+        get
+        {
+            if (ClosedAt is not null) return "Closed";
+            if (!DateTimeOffset.TryParse(ExpiresAtUtc, out var expiry)) return "Unavailable";
+            TimeSpan remaining = expiry - DateTimeOffset.UtcNow;
+            return remaining <= TimeSpan.Zero ? "Expired" :
+                $"{(int)remaining.TotalHours:00}:{remaining.Minutes:00}:{remaining.Seconds:00}";
+        }
+    }
+
+    private static string FormatDate(string? value) =>
+        DateTimeOffset.TryParse(value, out var time) ? time.ToString("u") : "Unavailable";
+}
+
+internal sealed record ConnectedUsbSummary(string MediaId, string AssetLabel, string RegistrationStatus, bool HasOpenVisit);
 
 internal sealed class UsbVisitStore
 {
@@ -105,6 +135,15 @@ internal sealed class UsbVisitStore
                 VisitId TEXT PRIMARY KEY NOT NULL REFERENCES UsbVisitClosures(VisitId),
                 SessionName TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS UsbExpiredEmptyClosures (
+                VisitId TEXT PRIMARY KEY REFERENCES UsbVisitClosures(VisitId),
+                Reason TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS UsbClosedMetadataCleanup (
+                VisitId TEXT PRIMARY KEY NOT NULL REFERENCES UsbVisitClosures(VisitId),
+                StartedBy TEXT NOT NULL, StartedAt TEXT NOT NULL,
+                CompletedBy TEXT, CompletedAt TEXT
+            );
             CREATE TABLE IF NOT EXISTS UsbVisitWorkstationKeys (
                 VisitId TEXT PRIMARY KEY NOT NULL REFERENCES UsbVisits(VisitId),
                 PublicKey BLOB NOT NULL
@@ -171,6 +210,8 @@ internal sealed class UsbVisitStore
         if (issue.Version == 2 && (issue.WorkstationId != workstationId ||
             !string.Equals(issue.WorkstationKeyDigest, keyDigest, StringComparison.OrdinalIgnoreCase)))
             throw new InvalidDataException("The signed workstation assignment differs from enrollment.");
+        if (issue.EmployeeReference is not null && issue.EmployeeReference != _session.EmployeeReference)
+            throw new InvalidDataException("The signed visit is assigned to another Dock employee.");
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
         using var command = connection.CreateCommand();
@@ -178,7 +219,7 @@ internal sealed class UsbVisitStore
         command.CommandText = """
             INSERT INTO UsbVisits (VisitId, MediaId, WorkstationId, WorkstationKeyDigest, IssueSequence, IssuePayload, IssueSignature)
             SELECT @visit, Id, @workstation, @keyDigest, @sequence, @payload, @signature
-            FROM UsbRegistrations WHERE Id = @media AND Status = 'Active'
+            FROM UsbEligibleRegistrations WHERE Id = @media AND Status = 'Active'
               AND NOT EXISTS (
                 SELECT 1 FROM UsbVisits v LEFT JOIN UsbVisitClosures c ON c.VisitId = v.VisitId
                 WHERE v.MediaId = @media AND (c.VisitId IS NULL OR v.IssueSequence >= @sequence)
@@ -196,7 +237,7 @@ internal sealed class UsbVisitStore
         if (issue.Version == 1 || command.ExecuteNonQuery() == 0)
         {
             command.CommandText = """
-                SELECT EXISTS(SELECT 1 FROM UsbVisits v JOIN UsbRegistrations r ON r.Id = v.MediaId
+                SELECT EXISTS(SELECT 1 FROM UsbVisits v JOIN UsbEligibleRegistrations r ON r.Id = v.MediaId
                 WHERE v.VisitId = @visit AND v.MediaId = @media AND v.WorkstationId = @workstation
                   AND NOT EXISTS (SELECT 1 FROM UsbVisitClosures c WHERE c.VisitId = v.VisitId)
                   AND v.WorkstationKeyDigest = @keyDigest AND v.IssuePayload = @payload AND v.IssueSignature = @signature AND r.Status = 'Active')
@@ -243,7 +284,7 @@ internal sealed class UsbVisitStore
         command.Transaction = transaction;
         command.CommandText = """
             SELECT v.WorkstationId, v.IssuePayload, v.LastSequence, v.LastReceiptDigest, v.WorkstationKeyDigest
-            FROM UsbVisits v JOIN UsbRegistrations r ON r.Id = v.MediaId
+            FROM UsbVisits v JOIN UsbEligibleRegistrations r ON r.Id = v.MediaId
             WHERE v.VisitId = @visit AND r.Status = 'Active'
               AND NOT EXISTS (SELECT 1 FROM UsbVisitClosures c WHERE c.VisitId = v.VisitId)
             """;
@@ -349,7 +390,7 @@ internal sealed class UsbVisitStore
         using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT v.VisitId, v.IssuePayload, v.IssueSignature, k.PublicKey, v.WorkstationKeyDigest
-            FROM UsbVisits v JOIN UsbRegistrations r ON r.Id = v.MediaId
+            FROM UsbVisits v JOIN UsbEligibleRegistrations r ON r.Id = v.MediaId
             LEFT JOIN UsbVisitWorkstationKeys k ON k.VisitId = v.VisitId
             WHERE r.VolumePath = @volume AND r.Status = 'Active'
               AND NOT EXISTS (SELECT 1 FROM UsbVisitClosures c WHERE c.VisitId = v.VisitId)
@@ -397,7 +438,7 @@ internal sealed class UsbVisitStore
             SELECT a.VisitId, a.Sequence, receipt.ScanId, length(a.EncryptedResult)
             FROM UsbEvidenceArchive a
             JOIN UsbVisitReceipts receipt ON receipt.VisitId = a.VisitId AND receipt.Sequence = a.Sequence
-            JOIN UsbVisits v ON v.VisitId = a.VisitId JOIN UsbRegistrations r ON r.Id = v.MediaId
+            JOIN UsbVisits v ON v.VisitId = a.VisitId JOIN UsbEligibleRegistrations r ON r.Id = v.MediaId
             LEFT JOIN UsbVisitCleanup c ON c.VisitId = a.VisitId AND c.Sequence = a.Sequence
             LEFT JOIN UsbVisitClosures closed ON closed.VisitId = a.VisitId
             WHERE r.VolumePath = @volume AND r.Status = 'Active' AND c.VisitId IS NULL AND closed.VisitId IS NULL
@@ -419,7 +460,7 @@ internal sealed class UsbVisitStore
         command.CommandText = """
             SELECT i.SourceDigest FROM UsbCleanupIntents i
             JOIN UsbVisits v ON v.VisitId = i.VisitId
-            JOIN UsbRegistrations r ON r.Id = v.MediaId
+            JOIN UsbEligibleRegistrations r ON r.Id = v.MediaId
             WHERE i.VisitId = @visit AND i.Sequence = @sequence
               AND r.Status = 'Active' AND r.VolumePath = @volume AND i.VolumePath = @volume COLLATE NOCASE
               AND NOT EXISTS (SELECT 1 FROM UsbVisitClosures c WHERE c.VisitId = v.VisitId)
@@ -444,7 +485,7 @@ internal sealed class UsbVisitStore
             INSERT INTO UsbCleanupIntents (VisitId, Sequence, VolumePath, SourceDigest, PreparedAt)
             SELECT a.VisitId, a.Sequence, r.VolumePath, a.SourceDigest, @now
             FROM UsbEvidenceArchive a JOIN UsbVisits v ON v.VisitId = a.VisitId
-            JOIN UsbRegistrations r ON r.Id = v.MediaId
+            JOIN UsbEligibleRegistrations r ON r.Id = v.MediaId
             WHERE a.VisitId = @visit AND a.Sequence = @sequence AND r.Status = 'Active'
               AND r.VolumePath = @volume
               AND NOT EXISTS (SELECT 1 FROM UsbVisitClosures c WHERE c.VisitId = v.VisitId)
@@ -460,7 +501,7 @@ internal sealed class UsbVisitStore
             command.CommandText = """
                 SELECT i.SourceDigest FROM UsbCleanupIntents i
                 JOIN UsbVisits v ON v.VisitId = i.VisitId
-                JOIN UsbRegistrations r ON r.Id = v.MediaId
+                JOIN UsbEligibleRegistrations r ON r.Id = v.MediaId
                 WHERE i.VisitId = @visit AND i.Sequence = @sequence AND i.VolumePath = @volume COLLATE NOCASE
                   AND r.VolumePath = @volume AND r.Status = 'Active'
                   AND NOT EXISTS (SELECT 1 FROM UsbVisitClosures c WHERE c.VisitId = v.VisitId)
@@ -489,7 +530,7 @@ internal sealed class UsbVisitStore
             INSERT INTO UsbVisitCleanup (VisitId, Sequence, SourceDigest, RetiredAt)
             SELECT a.VisitId, a.Sequence, a.SourceDigest, @time FROM UsbEvidenceArchive a
             JOIN UsbCleanupIntents i ON i.VisitId = a.VisitId AND i.Sequence = a.Sequence AND i.SourceDigest = a.SourceDigest
-            JOIN UsbVisits v ON v.VisitId = a.VisitId JOIN UsbRegistrations r ON r.Id = v.MediaId
+            JOIN UsbVisits v ON v.VisitId = a.VisitId JOIN UsbEligibleRegistrations r ON r.Id = v.MediaId
             WHERE a.VisitId = @visit AND a.Sequence = @sequence AND r.Status = 'Active'
               AND r.VolumePath = @volume AND i.VolumePath = @volume COLLATE NOCASE
               AND NOT EXISTS (SELECT 1 FROM UsbVisitClosures c WHERE c.VisitId = a.VisitId)
@@ -519,7 +560,7 @@ internal sealed class UsbVisitStore
         using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT v.VisitId, v.LastSequence, v.LastReceiptDigest
-            FROM UsbVisits v JOIN UsbRegistrations r ON r.Id = v.MediaId
+            FROM UsbVisits v JOIN UsbEligibleRegistrations r ON r.Id = v.MediaId
             WHERE r.VolumePath = @volume AND r.Status = 'Active'
               AND v.LastSequence > 0 AND v.LastReceiptDigest IS NOT NULL
               AND NOT EXISTS (SELECT 1 FROM UsbVisitClosures c WHERE c.VisitId = v.VisitId)
@@ -537,6 +578,55 @@ internal sealed class UsbVisitStore
         return checkpoint;
     }
 
+    internal IReadOnlyList<EmployeeVisitSummary> PersonalVisits()
+    {
+        if (!_session.Allows(DockPermission.MaintainMedia))
+            throw new UnauthorizedAccessException("Personal USB visit history requires media maintenance access.");
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        // The employee reference is inside the verified, independently stored signed issue.
+        // Historical name-only assignments cannot establish that an account SID is the same employee.
+        command.CommandText = """
+            SELECT r.Label, v.MediaId, v.VisitId, v.WorkstationId, audit.IssuedAtUtc, audit.ExpiresAtUtc,
+                   c.ClosedAt, v.LastSequence,
+                   (SELECT COUNT(*) FROM UsbVisitCleanup k WHERE k.VisitId = v.VisitId),
+                   EXISTS (SELECT 1 FROM UsbExpiredEmptyClosures expired WHERE expired.VisitId = v.VisitId)
+            FROM UsbVisits v JOIN UsbRegistrations r ON r.Id = v.MediaId
+            JOIN UsbReservationAudit audit ON audit.VisitId = v.VisitId
+            LEFT JOIN UsbVisitClosures c ON c.VisitId = v.VisitId
+            WHERE CASE WHEN json_valid(CAST(v.IssuePayload AS TEXT))
+                THEN json_extract(CAST(v.IssuePayload AS TEXT), '$.EmployeeReference') END = @employee
+              AND CASE WHEN json_valid(CAST(v.IssuePayload AS TEXT))
+                THEN json_extract(CAST(v.IssuePayload AS TEXT), '$.Version') END = 2
+            ORDER BY (c.VisitId IS NULL) DESC, audit.IssuedAtUtc DESC LIMIT 100
+            """;
+        command.Parameters.AddWithValue("@employee", _session.EmployeeReference);
+        using var reader = command.ExecuteReader();
+        var visits = new List<EmployeeVisitSummary>();
+        while (reader.Read())
+            visits.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3),
+                reader.IsDBNull(4) ? null : reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetString(5),
+                reader.IsDBNull(6) ? null : reader.GetString(6), reader.GetInt64(7), reader.GetInt64(8), reader.GetBoolean(9)));
+        return visits;
+    }
+
+    internal ConnectedUsbSummary? ConnectedMedia(string volumePath)
+    {
+        if (!_session.Allows(DockPermission.MaintainMedia))
+            throw new UnauthorizedAccessException("Connected media status requires media maintenance access.");
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT r.Id, r.Label, CASE WHEN r.Status = 'Active' AND EXISTS (SELECT 1 FROM UsbScanHolds h WHERE h.VolumePath = r.VolumePath AND h.ReleasedAt IS NULL) THEN 'Quarantined' ELSE r.Status END,
+                EXISTS (SELECT 1 FROM UsbVisits v LEFT JOIN UsbVisitClosures c ON c.VisitId = v.VisitId
+                    WHERE v.MediaId = r.Id AND c.VisitId IS NULL)
+            FROM UsbRegistrations r WHERE r.VolumePath = @volume
+            """;
+        command.Parameters.AddWithValue("@volume", volumePath);
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? new(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetBoolean(3)) : null;
+    }
+
     internal IReadOnlyList<UsbVisitSummary> RecentVisits(string mediaId)
     {
         if (!_session.Allows(DockPermission.ManageRegistration))
@@ -548,7 +638,8 @@ internal sealed class UsbVisitStore
             SELECT v.VisitId, v.WorkstationId, v.LastSequence,
                    (SELECT COUNT(*) FROM UsbVisitCleanup k WHERE k.VisitId = v.VisitId),
                    c.ClosedAt, a.SessionName, archive.AccountName, v.IssueSequence,
-                   audit.ReservedBy, audit.IssuedAtUtc, audit.ExpiresAtUtc, audit.IssuerKeyDigest, audit.IssueDigest
+                   audit.ReservedBy, audit.IssuedAtUtc, audit.ExpiresAtUtc, audit.IssuerKeyDigest, audit.IssueDigest,
+                   EXISTS (SELECT 1 FROM UsbExpiredEmptyClosures expired WHERE expired.VisitId = v.VisitId)
             FROM UsbVisits v
             LEFT JOIN UsbReservationAudit audit ON audit.VisitId = v.VisitId
             LEFT JOIN UsbVisitClosures c ON c.VisitId = v.VisitId
@@ -567,8 +658,49 @@ internal sealed class UsbVisitStore
                 reader.IsDBNull(6) ? null : reader.GetString(6), reader.GetInt64(7),
                 reader.IsDBNull(8) ? null : reader.GetString(8), reader.IsDBNull(9) ? null : reader.GetString(9),
                 reader.IsDBNull(10) ? null : reader.GetString(10), reader.IsDBNull(11) ? null : reader.GetString(11),
-                reader.IsDBNull(12) ? null : reader.GetString(12)));
+                reader.IsDBNull(12) ? null : reader.GetString(12), reader.GetBoolean(13)));
         return visits;
+    }
+
+    internal void CloseExpiredEmptyVisit(string volumePath, UsbReturnVisit visit, string reason, DateTimeOffset now)
+    {
+        _session.ConfirmRegistrationAccess();
+        _session.ConfirmMediaAccess();
+        reason = reason.Trim();
+        if (reason.Length is < 1 or > 500)
+            throw new ArgumentException("Enter a reconciliation reason between 1 and 500 characters.");
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT audit.ExpiresAtUtc
+            FROM UsbVisits v JOIN UsbEligibleRegistrations r ON r.Id = v.MediaId
+            JOIN UsbReservationAudit audit ON audit.VisitId = v.VisitId
+            WHERE v.VisitId = @visit AND r.VolumePath = @volume AND r.Status = 'Active'
+              AND v.IssuePayload = @payload AND v.IssueSignature = @signature
+              AND v.LastSequence = 0 AND v.LastReceiptDigest IS NULL
+              AND NOT EXISTS (SELECT 1 FROM UsbVisitReceipts receipt WHERE receipt.VisitId = v.VisitId)
+              AND NOT EXISTS (SELECT 1 FROM UsbVisitClosures closed WHERE closed.VisitId = v.VisitId)
+            """;
+        command.Parameters.AddWithValue("@visit", visit.Id.ToString("N"));
+        command.Parameters.AddWithValue("@volume", volumePath);
+        command.Parameters.AddWithValue("@payload", visit.Issue);
+        command.Parameters.AddWithValue("@signature", visit.Signature);
+        if (command.ExecuteScalar() is not string expiryText ||
+            !DateTimeOffset.TryParse(expiryText, out var expiry) || expiry > now)
+            throw new InvalidDataException("Only an expired open visit with no recorded evidence may be reconciled here.");
+
+        command.CommandText = """
+            INSERT INTO UsbVisitClosures (VisitId, ClosedAt) VALUES (@visit, @time);
+            INSERT INTO UsbVisitClosureActors (VisitId, SessionName) VALUES (@visit, @actor);
+            INSERT INTO UsbExpiredEmptyClosures (VisitId, Reason) VALUES (@visit, @reason);
+            """;
+        command.Parameters.AddWithValue("@time", now.ToString("O"));
+        command.Parameters.AddWithValue("@actor", _session.Name);
+        command.Parameters.AddWithValue("@reason", reason);
+        command.ExecuteNonQuery();
+        transaction.Commit();
     }
 
     internal void CloseReturnedVisit(Guid visitId, long reconciledSequence, string reconciledReceiptDigest, DateTimeOffset now)
@@ -585,7 +717,7 @@ internal sealed class UsbVisitStore
         command.CommandText = """
             SELECT v.LastSequence, v.LastReceiptDigest, c.VisitId
             FROM UsbVisits v LEFT JOIN UsbVisitClosures c ON c.VisitId = v.VisitId
-            JOIN UsbRegistrations r ON r.Id = v.MediaId
+            JOIN UsbEligibleRegistrations r ON r.Id = v.MediaId
             WHERE v.VisitId = @visit AND r.Status = 'Active'
             """;
         command.Parameters.AddWithValue("@visit", visitId.ToString("N"));
@@ -628,6 +760,104 @@ internal sealed class UsbVisitStore
         command.Parameters.AddWithValue("@time", now.ToString("O"));
         command.ExecuteNonQuery();
         transaction.Commit();
+    }
+
+    internal ClosedUsbMetadata? ReadClosedMetadata(string volumePath)
+    {
+        _session.ConfirmMediaAccess();
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT v.VisitId, v.IssuePayload, v.IssueSignature, v.LastSequence,
+                cleanup.VisitId, cleanup.CompletedAt,
+                EXISTS (SELECT 1 FROM UsbExpiredEmptyClosures expired WHERE expired.VisitId = v.VisitId)
+            FROM UsbVisits v
+            JOIN UsbEligibleRegistrations r ON r.Id = v.MediaId
+            JOIN UsbVisitClosures c ON c.VisitId = v.VisitId
+            LEFT JOIN UsbClosedMetadataCleanup cleanup ON cleanup.VisitId = v.VisitId
+            WHERE r.VolumePath = @volume AND r.Status = 'Active'
+              AND NOT EXISTS (
+                SELECT 1 FROM UsbVisits latest LEFT JOIN UsbVisitClosures closed ON closed.VisitId = latest.VisitId
+                WHERE latest.MediaId = v.MediaId AND closed.VisitId IS NULL)
+            ORDER BY v.IssueSequence DESC LIMIT 1
+            """;
+        command.Parameters.AddWithValue("@volume", volumePath);
+        Guid visit;
+        long count;
+        bool started, completed, expiredEmpty;
+        var expected = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        using (var reader = command.ExecuteReader())
+        {
+            if (!reader.Read()) return null;
+            visit = Guid.ParseExact(reader.GetString(0), "N");
+            expected.Add(Path.Combine("verification", "manifest.json"), reader.GetFieldValue<byte[]>(1));
+            expected.Add(Path.Combine("verification", "manifest.sig"), reader.GetFieldValue<byte[]>(2));
+            count = reader.GetInt64(3);
+            started = !reader.IsDBNull(4);
+            completed = !reader.IsDBNull(5);
+            expiredEmpty = reader.GetBoolean(6);
+        }
+
+        command.CommandText = """
+            SELECT r.Sequence, r.ScanId, r.Payload, r.Signature, c.SourceDigest
+            FROM UsbVisitReceipts r JOIN UsbVisitCleanup c ON c.VisitId = r.VisitId AND c.Sequence = r.Sequence
+            WHERE r.VisitId = @visit ORDER BY r.Sequence
+            """;
+        command.Parameters.AddWithValue("@visit", visit.ToString("N"));
+        var cleanup = new List<(long Sequence, string Digest)>();
+        using (var reader = command.ExecuteReader())
+        {
+            while (reader.Read())
+            {
+                cleanup.Add((reader.GetInt64(0), reader.GetString(4)));
+                string scanId = Guid.Parse(reader.GetString(1)).ToString("N");
+                expected.Add(Path.Combine("results", scanId + ".receipt.json"), reader.GetFieldValue<byte[]>(2));
+                expected.Add(Path.Combine("results", scanId + ".receipt.sig"), reader.GetFieldValue<byte[]>(3));
+            }
+        }
+        if ((count < 1 && !expiredEmpty) || (expiredEmpty && count != 0) || cleanup.Count != count)
+            throw new InvalidDataException("Closed visit receipt history is incomplete.");
+        for (int i = 0; i < cleanup.Count; i++)
+        {
+            var entry = cleanup[i];
+            if (entry.Sequence != i + 1 || !MatchesDigest(ReadArchive(connection, transaction, visit, entry.Sequence), entry.Digest))
+                throw new InvalidDataException("Closed visit archive does not match its recorded cleanup.");
+        }
+        transaction.Commit();
+        return new(visit, expected, started, completed);
+    }
+
+    internal void RecordClosedMetadataCleanup(string volumePath, Guid visitId, bool completed)
+    {
+        _session.ConfirmMediaAccess();
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = completed
+            ? """
+              UPDATE UsbClosedMetadataCleanup SET CompletedBy = @actor, CompletedAt = @now
+              WHERE VisitId = @visit AND CompletedAt IS NULL
+                AND EXISTS (SELECT 1 FROM UsbVisits v JOIN UsbEligibleRegistrations r ON r.Id = v.MediaId
+                    WHERE v.VisitId = @visit AND r.VolumePath = @volume AND r.Status = 'Active'
+                      AND NOT EXISTS (SELECT 1 FROM UsbVisits x LEFT JOIN UsbVisitClosures c ON c.VisitId = x.VisitId
+                          WHERE x.MediaId = v.MediaId AND c.VisitId IS NULL))
+              """
+            : """
+              INSERT INTO UsbClosedMetadataCleanup (VisitId, StartedBy, StartedAt)
+              SELECT v.VisitId, @actor, @now FROM UsbVisits v
+              JOIN UsbVisitClosures c ON c.VisitId = v.VisitId JOIN UsbEligibleRegistrations r ON r.Id = v.MediaId
+              WHERE v.VisitId = @visit AND r.VolumePath = @volume AND r.Status = 'Active'
+                AND NOT EXISTS (SELECT 1 FROM UsbVisits x LEFT JOIN UsbVisitClosures closed ON closed.VisitId = x.VisitId
+                    WHERE x.MediaId = v.MediaId AND closed.VisitId IS NULL)
+              ON CONFLICT(VisitId) DO NOTHING
+              """;
+        command.Parameters.AddWithValue("@actor", _session.Name);
+        command.Parameters.AddWithValue("@now", DateTimeOffset.UtcNow.ToString("O"));
+        command.Parameters.AddWithValue("@visit", visitId.ToString("N"));
+        command.Parameters.AddWithValue("@volume", volumePath);
+        if (command.ExecuteNonQuery() != 1)
+            throw new InvalidDataException("Closed visit cleanup state changed. Review the USB again.");
     }
 
     private static byte[] ReadArchive(SqliteConnection connection, SqliteTransaction? transaction,

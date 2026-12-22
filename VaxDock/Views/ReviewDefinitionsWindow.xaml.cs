@@ -75,12 +75,12 @@ public partial class ReviewDefinitionsWindow : Window
             }
 
             var candidate = JsonSerializer.Deserialize<DefinitionPack>(
-                TrustedDefinitionPackLoader.ReadBounded(path, TrustedDefinitionPackLoader.MaximumPackBytes),
+                TrustedDefinitionPackLoader.ReadBounded(path, NvdSyncService.MaximumCandidateBytes),
                 new JsonSerializerOptions { AllowDuplicateProperties = false });
             if (candidate?.SoftwareCveRules is not { Count: > 0 } rules)
                 throw new DefinitionPackValidationException("The download has no rules to review.");
 
-            rows = rules.Where(rule => rule?.Match?.Type == "unreviewed").Select(rule => new ReviewRow(rule)).ToArray();
+            rows = rules.Where(rule => rule?.Match?.Type == "unreviewed").SelectMany(ExpandRanges).Select(rule => new ReviewRow(rule)).ToArray();
             RestoreDraft();
             saveTimer.Stop();
             dirty = false;
@@ -92,6 +92,26 @@ public partial class ReviewDefinitionsWindow : Window
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or DefinitionPackValidationException)
         {
             StatusText.Text = $"Could not open the NVD download. {ex.Message}";
+        }
+    }
+
+    private static IEnumerable<SoftwareCveRule> ExpandRanges(SoftwareCveRule rule)
+    {
+        if (rule.CandidateOptions is not { Length: > 1 })
+        {
+            yield return rule;
+            yield break;
+        }
+
+        foreach (var option in rule.CandidateOptions)
+        {
+            yield return new SoftwareCveRule
+            {
+                Id = rule.Id, Severity = rule.Severity, Component = rule.Component, Status = rule.Status,
+                RemediationId = rule.RemediationId, AdvisoryUrl = rule.AdvisoryUrl,
+                CandidateSources = rule.CandidateSources, CandidateDiagnostics = rule.CandidateDiagnostics,
+                CandidateParserVersion = rule.CandidateParserVersion, Match = option
+            };
         }
     }
 
@@ -134,6 +154,8 @@ public partial class ReviewDefinitionsWindow : Window
         {
             var draft = JsonSerializer.Deserialize<Draft>(TrustedDefinitionPackLoader.ReadBounded(draftPath, 16 * 1024 * 1024));
             if (draft?.Entries == null) throw new JsonException();
+            foreach (var entry in draft.Entries)
+                if (entry.Value is not null) edits[entry.Key] = entry.Value with { Include = false };
             foreach (var row in rows)
             {
                 if (!draft.Entries.TryGetValue(row.Key, out var edit) || edit == null) continue;
@@ -146,7 +168,7 @@ public partial class ReviewDefinitionsWindow : Window
                 edits[row.Key] = edit;
             }
             ValidityDays.Text = draft.Days;
-            StatusText.Text = $"Restored {edits.Count} matching draft rows. Review selections before signing.";
+            StatusText.Text = $"Restored {rows.Count(row => edits.ContainsKey(row.Key))} matching draft rows. Review selections before signing.";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or DefinitionPackValidationException)
         {
@@ -251,12 +273,18 @@ public partial class ReviewDefinitionsWindow : Window
     }
 
     private static string NormalizeProduct(string value) =>
-        string.Concat(value.Where(character => !char.IsWhiteSpace(character) && character != '_')).ToUpperInvariant();
+        string.Concat(value.Where(character => !char.IsWhiteSpace(character) && character != '_' && character != '/')).ToUpperInvariant();
 
     private void SaveAlias_Click(object sender, RoutedEventArgs e)
     {
         if (ProductFilter.SelectedItem is not ProductChoice { Name: string product }) return;
         string alias = AliasName.Text.Trim();
+        string[] affected = rows.Where(row => row.ProductNames.Contains(product, StringComparer.OrdinalIgnoreCase))
+            .Select(row => row.Candidate.Id).Distinct().OrderBy(id => id, StringComparer.Ordinal).ToArray();
+        string preview = string.Join(", ", affected.Take(20));
+        if (affected.Length > 20) preview += $" and {affected.Length - 20} more";
+        if (MessageBox.Show(this, $"Save this mapping for {affected.Length} CVEs? Their existing selections will be cleared.\n\n{preview}",
+                "Confirm product mapping", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
         var updated = new Dictionary<string, string>(aliases, StringComparer.OrdinalIgnoreCase);
         if (alias.Length == 0) updated.Remove(product);
         else updated[product] = alias;
@@ -267,6 +295,9 @@ public partial class ReviewDefinitionsWindow : Window
             string pending = aliasesPath + "." + Guid.NewGuid().ToString("N") + ".pending";
             File.WriteAllBytes(pending, JsonSerializer.SerializeToUtf8Bytes(updated));
             File.Move(pending, aliasesPath, overwrite: true);
+            if (!aliases.TryGetValue(product, out var priorAlias) || priorAlias != alias)
+                foreach (var row in rows.Where(row => row.ProductNames.Contains(product, StringComparer.OrdinalIgnoreCase)))
+                    row.Include = false;
             aliases.Clear();
             foreach (var entry in updated) aliases.Add(entry.Key, entry.Value);
             RefreshList();
@@ -281,8 +312,8 @@ public partial class ReviewDefinitionsWindow : Window
     private void UseAlias_Click(object sender, RoutedEventArgs e)
     {
         if (Rules.SelectedItem is not ReviewRow row) return;
-        string? product = row.SelectedOption?.Match.SoftwareName ?? row.Candidate.Match.SoftwareName;
-        if (product is null || !aliases.TryGetValue(product, out var alias))
+        string product = NvdReviewSuggestions.ProductKey(row.SelectedOption?.Match ?? row.Candidate.Match);
+        if (string.IsNullOrWhiteSpace(product) || !aliases.TryGetValue(product, out var alias))
         {
             StatusText.Text = "Choose the affected product and save an alias for it first.";
             return;
@@ -339,7 +370,8 @@ public partial class ReviewDefinitionsWindow : Window
         int selected = rows.Count(row => row.Include);
         int missing = rows.Count(row => row.Include && !row.Complete);
         int checkedVisible = visible.Count(row => row.Include);
-        SelectAllRules.Content = $"Select all ({visible.Length})";
+        int eligible = visible.Count(row => row.Complete && !row.RequiresIndividualReview);
+        SelectAllRules.Content = $"Select all eligible ({eligible})";
         SelectAllRules.IsEnabled = visible.Length > 0;
         SelectAllRules.IsChecked = checkedVisible == 0 ? false : checkedVisible == visible.Length ? true : null;
         Summary.Text = $"{selected} selected across all filters · {missing} incomplete";
@@ -369,7 +401,8 @@ public partial class ReviewDefinitionsWindow : Window
     {
         bulk = true;
         foreach (var row in visible)
-            row.Include = include ?? row.Complete;
+            if (include == false) row.Include = false;
+            else if (!row.RequiresIndividualReview && row.Complete) row.Include = true;
         bulk = false;
         QueueSave();
         RefreshList();
@@ -473,14 +506,16 @@ public partial class ReviewDefinitionsWindow : Window
         public string Software { get => software; set => UpdateField(ref software, value, nameof(Software)); }
         public string Minimum { get => minimum; set => UpdateField(ref minimum, value, nameof(Minimum)); }
         public string Maximum { get => maximum; set => UpdateField(ref maximum, value, nameof(Maximum)); }
-        public IEnumerable<string> ProductNames => Options.Select(option => option.Match.SoftwareName)
-            .Append(Candidate.Match.SoftwareName)
+        public IEnumerable<string> ProductNames => Options.Select(option => NvdReviewSuggestions.ProductKey(option.Match))
+            .Append(NvdReviewSuggestions.ProductKey(Candidate.Match))
             .OfType<string>().Where(name => !string.IsNullOrWhiteSpace(name))
             .Distinct(StringComparer.OrdinalIgnoreCase);
         public bool HasChoices => Options.Length > 0;
         private void UpdateField(ref string current, string value, string name)
         {
+            if (current == (value ?? "")) return;
             current = value ?? "";
+            Include = false;
             Notify(name);
         }
 
@@ -517,12 +552,12 @@ public partial class ReviewDefinitionsWindow : Window
         public sealed record ProductOption(RuleMatch Match)
         {
             public override string ToString() =>
-                $"{Match.SoftwareName}   {Match.MinVersion} … {Match.MaxVersion}";
+                $"{NvdReviewSuggestions.ProductKey(Match)}   {Match.MinVersion} … {Match.MaxVersion}";
         }
 
         private string notes = "";
         public string Notes { get => notes; set => UpdateField(ref notes, value, nameof(Notes)); }
-        public string Context => $"{Candidate.Severity} · NVD search term {Candidate.Component}\n{SuggestionStatus}";
+        public string Context => $"{Candidate.Severity} · NVD search term {Candidate.Component}\n{SuggestionStatus}\n{string.Join(" ", Candidate.CandidateDiagnostics ?? [])}";
         private string SuggestionStatus => HasChoices
             ? "NVD lists multiple product or version options."
             : string.IsNullOrWhiteSpace(Candidate.Match.SoftwareName)
@@ -532,6 +567,7 @@ public partial class ReviewDefinitionsWindow : Window
                     : "NVD product and versions suggested. Confirm both before signing.";
         public string Label => string.IsNullOrWhiteSpace(Software) ? Candidate.Component : Software;
         public bool Complete => Guidance.Length == 0;
+        public bool RequiresIndividualReview => Candidate.CandidateDiagnostics is { Length: > 0 };
         public string State => Complete ? "Filled" : "Needs details";
         public string Guidance
         {

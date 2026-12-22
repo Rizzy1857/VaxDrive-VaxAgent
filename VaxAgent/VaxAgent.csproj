@@ -4,6 +4,7 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <StartupObject>VaxDrive.VaxAgent.Cli.AgentCli</StartupObject>
     <ImplicitUsings>enable</ImplicitUsings>
+    <DefineConstants>$(DefineConstants);VAX_AGENT</DefineConstants>
     <Nullable>enable</Nullable>
     <PublishSingleFile>true</PublishSingleFile>
   </PropertyGroup>
@@ -17,6 +18,7 @@
     <Compile Include="..\Models\**\*.cs" Link="Models\%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="..\Shared\Evidence\**\*.cs" Link="Shared\Evidence\%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="..\Shared\Usb\**\*.cs" Link="Shared\Usb\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="..\VaxDock\Services\UsbMalwareGate.cs" Link="Security\UsbMalwareGate.cs" />
     <Compile Include="..\Shared\Definitions\**\*.cs" Link="Shared\Definitions\%(RecursiveDir)%(Filename)%(Extension)" />
     <!-- Deferred/experimental surfaces are intentionally excluded from the portable collector. -->
     <Compile Remove="Alerting\**\*.cs" />

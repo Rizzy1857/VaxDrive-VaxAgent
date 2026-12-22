@@ -278,6 +278,113 @@ public sealed class UsbRegistryTests : IDisposable
         Assert.Equal("Active", registry.StatusFor("volume"));
     }
 
+    [Fact]
+    public void QuarantineBlocksDirectReservationAndReturnUntilReview()
+    {
+        var registry = new UsbRegistry(Database, DockSession.Engineering);
+        Assert.True(registry.Enroll("volume", "Fixture"));
+        string registration = Assert.Single(registry.List()).Id;
+        var store = new UsbVisitStore(Database, DockSession.Engineering);
+        using var issuer = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var workstation = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var now = DateTimeOffset.UtcNow;
+        var target = Guid.NewGuid();
+        var issue = new UsbIssue(2, Guid.ParseExact(registration, "N"), Guid.NewGuid(), 1,
+            now, now.AddHours(1), "fixture", new("definitions.enc", 1, Convert.ToHexString(SHA256.HashData([1]))),
+            target, SignedUsbRecords.KeyDigest(workstation));
+        var record = SignedUsbRecords.SignIssue(issue, issuer, now);
+        var media = new DockMedia(@"E:\", "volume");
+        registry.Hold(media, "fixture detection");
+        Assert.Throws<InvalidDataException>(() =>
+            store.Reserve(registration, target, record.Payload, record.Signature, issuer, workstation, now));
+        var hold = registry.CurrentHold("volume")!.Value;
+        registry.ReleaseReviewedHold("volume", hold.Id, "fixture clean review");
+        store.Reserve(registration, target, record.Payload, record.Signature, issuer, workstation, now);
+        registry.Hold(media, "second detection");
+        Assert.Null(store.FindReturnVisit("volume"));
+        Assert.Throws<InvalidDataException>(() =>
+            store.Reserve(registration, target, record.Payload, record.Signature, issuer, workstation, now));
+    }
+    [Fact]
+    public void ExpiredEmptyVisitRequiresAdministratorAndRetainsSignedMetadataForCleanup()
+    {
+        var registry = new UsbRegistry(Database, DockSession.Engineering);
+        Assert.True(registry.Enroll("volume", "Fixture"));
+        string registration = Assert.Single(registry.List()).Id;
+        var store = new UsbVisitStore(Database, DockSession.Engineering);
+        using var issuer = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var workstation = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var now = DateTimeOffset.UtcNow.AddHours(-2);
+        var workstationId = Guid.NewGuid();
+        var issue = new UsbIssue(2, Guid.ParseExact(registration, "N"), Guid.NewGuid(), 1,
+            now, now.AddHours(1), "fixture", new("definitions.enc", 1, Convert.ToHexString(SHA256.HashData([1]))),
+            workstationId, SignedUsbRecords.KeyDigest(workstation));
+        var record = SignedUsbRecords.SignIssue(issue, issuer, now);
+        store.Reserve(registration, workstationId, record.Payload, record.Signature, issuer, workstation, now);
+        var visit = Assert.IsType<UsbReturnVisit>(store.FindReturnVisit("volume"));
+        Assert.Equal("Overdue - reconcile", Assert.Single(store.RecentVisits(registration)).Status);
+        Assert.Throws<InvalidDataException>(() => store.CloseExpiredEmptyVisit("volume", visit, "Fixture", issue.ExpiresAt.AddTicks(-1)));
+        var field = new UsbVisitStore(Database, DockSession.FromRoles("operator", ["FieldEngineer"]));
+        Assert.Throws<SecurityException>(() => field.CloseExpiredEmptyVisit("volume", visit, "Fixture", issue.ExpiresAt));
+        Assert.Throws<InvalidDataException>(() => store.CloseExpiredEmptyVisit("volume",
+            visit with { Signature = [0] }, "Fixture", issue.ExpiresAt));
+        store.CloseExpiredEmptyVisit("volume", visit, "Fixture", issue.ExpiresAt);
+        Assert.Null(store.FindReturnVisit("volume"));
+        Assert.Equal("Expired - no evidence", Assert.Single(store.RecentVisits(registration)).Status);
+        var metadata = Assert.IsType<ClosedUsbMetadata>(store.ReadClosedMetadata("volume"));
+        Assert.Equal(2, metadata.Files.Count);
+        Assert.Equal(record.Payload, metadata.Files[Path.Combine("verification", "manifest.json")]);
+        Assert.Equal(record.Signature, metadata.Files[Path.Combine("verification", "manifest.sig")]);
+        Assert.Throws<InvalidDataException>(() => store.CloseExpiredEmptyVisit("volume", visit, "Fixture", issue.ExpiresAt));
+    }
+
+    [Fact]
+    public void PersonalHistoryUsesEmployeeReferenceAndConnectedStatusHidesOtherVisitDetails()
+    {
+        var registry = new UsbRegistry(Database, DockSession.Engineering);
+        Assert.True(registry.Enroll("first-volume", "First USB"));
+        Assert.True(registry.Enroll("second-volume", "Second USB"));
+        Assert.True(registry.Enroll("legacy-volume", "Legacy USB"));
+        var alice = DockSession.FromRoles("same name", ["FieldEngineer"], "synthetic-employee-one");
+        var bob = DockSession.FromRoles("same name", ["FieldEngineer"], "synthetic-employee-two");
+        var aliceStore = new UsbVisitStore(Database, alice);
+        var bobStore = new UsbVisitStore(Database, bob);
+        using var issuer = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var workstation = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        Guid workstationId = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+
+        void Reserve(string volume, DockSession session, UsbVisitStore store, bool bindEmployee)
+        {
+            var mediaId = registry.ActiveMediaId(volume);
+            var issue = new UsbIssue(2, mediaId, Guid.NewGuid(), 1, now, now.AddHours(1),
+                "fixture", new("definitions.enc", 1, Convert.ToHexString(SHA256.HashData([1]))),
+                workstationId, SignedUsbRecords.KeyDigest(workstation),
+                EmployeeReference: bindEmployee ? session.EmployeeReference : null);
+            var signed = SignedUsbRecords.SignIssue(issue, issuer, now);
+            store.Reserve(mediaId.ToString("N"), workstationId, signed.Payload, signed.Signature, issuer, workstation, now);
+        }
+
+        Reserve("first-volume", alice, aliceStore, true);
+        Reserve("second-volume", bob, bobStore, true);
+        Reserve("legacy-volume", alice, aliceStore, false);
+        Assert.Equal("First USB", Assert.Single(aliceStore.PersonalVisits()).AssetLabel);
+        Assert.Equal("Second USB", Assert.Single(bobStore.PersonalVisits()).AssetLabel);
+        var connected = Assert.IsType<ConnectedUsbSummary>(aliceStore.ConnectedMedia("second-volume"));
+        Assert.Equal("Second USB", connected.AssetLabel);
+        Assert.True(connected.HasOpenVisit);
+        Assert.Null(aliceStore.ConnectedMedia("unregistered"));
+        Assert.Throws<UnauthorizedAccessException>(() => aliceStore.RecentVisits(connected.MediaId));
+        Assert.Throws<UnauthorizedAccessException>(() => new UsbRegistry(Database, alice).List());
+
+
+        var auditor = new UsbVisitStore(Database, DockSession.FromRoles("auditor", ["Auditor"]));
+        Assert.Throws<UnauthorizedAccessException>(() => auditor.PersonalVisits());
+        Assert.Throws<UnauthorizedAccessException>(() => auditor.ConnectedMedia("first-volume"));
+        var admin = new UsbVisitStore(Database, DockSession.Engineering);
+        Assert.Single(admin.RecentVisits(registry.ActiveMediaId("legacy-volume").ToString("N")));
+    }
+
     private SqliteConnection Open()
     {
         var connection = new SqliteConnection(new SqliteConnectionStringBuilder
