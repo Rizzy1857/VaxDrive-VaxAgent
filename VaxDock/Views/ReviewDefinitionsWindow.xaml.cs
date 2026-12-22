@@ -133,18 +133,56 @@ public partial class ReviewDefinitionsWindow : Window
         try
         {
             var analysis = CnaAdvisoryReview.Import(dialog.FileName, cache, id);
-            edits.Clear();
-            LoadCandidates();
-            Rules.SelectedItem = visible.FirstOrDefault(candidate => candidate.Candidate.Id == id);
-            QueueSave();
-            SaveDraft();
-            StatusText.Text = $"Imported {id} with {analysis.Options.Length} supported CNA range(s). Review both evidence sources and explicitly approve the applicable ranges.";
+            RefreshCna(id, analysis);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or
                                    DefinitionPackValidationException or InvalidOperationException)
         {
             StatusText.Text = $"Could not import CVE record. {ex.Message}";
         }
+    }
+
+    private async void FetchCna_Click(object sender, RoutedEventArgs e)
+    {
+        if (published || !reviewSession.Allows(DockPermission.Review) || Rules.SelectedItem is not ReviewRow row) return;
+        SaveDraft();
+        if (dirty) return;
+        string id = row.Candidate.Id;
+        FetchCnaButton.IsEnabled = false;
+        ImportCnaButton.IsEnabled = false;
+        PublishButton.IsEnabled = false;
+        StatusText.Text = $"Fetching {id} from the official CVE List...";
+        try
+        {
+            var analysis = await CnaAdvisoryReview.FetchAsync(cache, id, previewCancellation.Token);
+            if (!previewCancellation.IsCancellationRequested) RefreshCna(id, analysis);
+        }
+        catch (OperationCanceledException)
+        {
+            if (!previewCancellation.IsCancellationRequested) StatusText.Text = "CVE List request timed out. Existing evidence retained.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or
+                                   DefinitionPackValidationException or InvalidOperationException or System.Net.Http.HttpRequestException)
+        {
+            StatusText.Text = $"Could not fetch CVE record. {ex.Message}";
+        }
+        finally
+        {
+            FetchCnaButton.IsEnabled = true;
+            ImportCnaButton.IsEnabled = true;
+            UpdateCounts();
+        }
+    }
+
+    private void RefreshCna(string id, CnaAdvisoryReview.Analysis analysis)
+    {
+        SaveDraft();
+        edits.Clear();
+        LoadCandidates();
+        Rules.SelectedItem = visible.FirstOrDefault(candidate => candidate.Candidate.Id == id);
+        QueueSave();
+        SaveDraft();
+        StatusText.Text = $"Loaded {id} with {analysis.Options.Length} supported CNA range(s). Review both evidence sources and explicitly approve the applicable ranges.";
     }
 
     private static IEnumerable<SoftwareCveRule> ExpandRanges(SoftwareCveRule rule)
@@ -194,7 +232,7 @@ public partial class ReviewDefinitionsWindow : Window
 
     private string? draftPath;
     private readonly System.Windows.Threading.DispatcherTimer saveTimer = new() { Interval = TimeSpan.FromMilliseconds(600) };
-    private sealed record Edit(string Software, string Minimum, string Maximum, string Advisory, string Notes, bool Include);
+    private sealed record Edit(string Software, string Minimum, string Maximum, string Advisory, string Notes, bool Include, string? VersionFormat = null);
     private sealed record Draft(string Days, Dictionary<string, Edit> Entries);
     private readonly Dictionary<string, Edit> edits = new();
     private bool dirty;
@@ -216,6 +254,7 @@ public partial class ReviewDefinitionsWindow : Window
                 row.Maximum = edit.Maximum;
                 row.Advisory = edit.Advisory;
                 row.Notes = edit.Notes;
+                if (edit.VersionFormat is not null) row.VersionFormat = edit.VersionFormat;
                 row.Include = edit.Include;
                 edits[row.Key] = edit;
             }
@@ -427,7 +466,7 @@ public partial class ReviewDefinitionsWindow : Window
         SelectAllRules.IsEnabled = visible.Length > 0;
         SelectAllRules.IsChecked = checkedVisible == 0 ? false : checkedVisible == visible.Length ? true : null;
         Summary.Text = $"{selected} selected across all filters · {missing} incomplete";
-        PublishButton.IsEnabled = !published && selected > 0 && missing == 0;
+        PublishButton.IsEnabled = !published && FetchCnaButton?.IsEnabled != false && selected > 0 && missing == 0;
     }
 
     private void Search_Changed(object sender, TextChangedEventArgs e)
@@ -464,7 +503,7 @@ public partial class ReviewDefinitionsWindow : Window
     {
         if (sender is ReviewRow row && e.PropertyName == nameof(ReviewRow.State))
         {
-            edits[row.Key] = new Edit(row.Software, row.Minimum, row.Maximum, row.Advisory, row.Notes, row.Include);
+            edits[row.Key] = new Edit(row.Software, row.Minimum, row.Maximum, row.Advisory, row.Notes, row.Include, row.VersionFormat);
             if (!bulk) QueueSave();
         }
         if (bulk) return;
@@ -611,6 +650,11 @@ public partial class ReviewDefinitionsWindow : Window
         public string Software { get => software; set => UpdateField(ref software, value, nameof(Software)); }
         public string Minimum { get => minimum; set => UpdateField(ref minimum, value, nameof(Minimum)); }
         public string Maximum { get => maximum; set => UpdateField(ref maximum, value, nameof(Maximum)); }
+        private const string NumericFormat = "Numeric (1.2.3)";
+        private const string VPrefixFormat = "Numeric or V-prefixed (V1.2.3)";
+        public string[] VersionFormats { get; } = [NumericFormat, VPrefixFormat];
+        private string versionFormat = candidate.Match.VersionScheme == SoftwareRuleMatcher.NumericVPrefix ? VPrefixFormat : NumericFormat;
+        public string VersionFormat { get => versionFormat; set => UpdateField(ref versionFormat, value, nameof(VersionFormat)); }
         public IEnumerable<string> ProductNames => Options.Select(option => NvdReviewSuggestions.ProductKey(option.Match))
             .Append(NvdReviewSuggestions.ProductKey(Candidate.Match))
             .OfType<string>().Where(name => !string.IsNullOrWhiteSpace(name))
@@ -633,8 +677,9 @@ public partial class ReviewDefinitionsWindow : Window
 
         }
 
-        private string advisoryUrl = string.IsNullOrWhiteSpace(candidate.AdvisoryUrl)
-            ? NvdReviewSuggestions.RecordUrl(candidate.Id) : candidate.AdvisoryUrl;
+        private string advisoryUrl = candidate.Match.CandidateOrigin == "CNA record"
+            ? CnaAdvisoryReview.RecordUrl(candidate.Id)
+            : string.IsNullOrWhiteSpace(candidate.AdvisoryUrl) ? NvdReviewSuggestions.RecordUrl(candidate.Id) : candidate.AdvisoryUrl;
         public string Advisory { get => advisoryUrl; set => UpdateField(ref advisoryUrl, value, nameof(Advisory)); }
         public string[] Sources { get; } = (candidate.CandidateSources ?? [])
             .Append(NvdReviewSuggestions.RecordUrl(candidate.Id)).Distinct().ToArray();
@@ -651,6 +696,7 @@ public partial class ReviewDefinitionsWindow : Window
                 Software = value.Match.SoftwareName ?? "";
                 Minimum = value.Match.MinVersion ?? "";
                 Maximum = value.Match.MaxVersion ?? "";
+                VersionFormat = value.Match.VersionScheme == SoftwareRuleMatcher.NumericVPrefix ? VPrefixFormat : NumericFormat;
             }
         }
 
@@ -678,7 +724,7 @@ public partial class ReviewDefinitionsWindow : Window
         public string Label => (string.IsNullOrWhiteSpace(Software) ? Candidate.Component : Software) +
             (Candidate.Match.CandidateOrigin is string origin ? $" ({origin})" : "");
         public bool Complete => Guidance.Length == 0;
-        public bool RequiresIndividualReview => Candidate.CandidateDiagnostics is { Length: > 0 };
+        public bool RequiresIndividualReview => Candidate.CandidateDiagnostics is { Length: > 0 } || VersionFormat == VPrefixFormat;
         public string State => Complete ? "Filled" : "Needs details";
         public string Guidance
         {
@@ -691,6 +737,9 @@ public partial class ReviewDefinitionsWindow : Window
                 if (Advisory.Length > 2048 || !Uri.TryCreate(Advisory.Trim(), UriKind.Absolute, out var source) ||
                     source.Scheme != Uri.UriSchemeHttps || string.IsNullOrWhiteSpace(source.Host))
                     return "Choose a source or enter an HTTPS link.";
+                if (!VersionFormats.Contains(VersionFormat)) return "Select a supported installed version format.";
+                if (VersionFormat == VPrefixFormat && string.IsNullOrWhiteSpace(Notes))
+                    return "Confirm the vendor version ordering and installed version format in the review notes.";
                 if (Candidate.CandidateCnaDigest == "UNAVAILABLE") return "Reimport the missing CNA record.";
                 if (Candidate.CandidateCnaDigest is not null && string.IsNullOrWhiteSpace(Notes))
                     return "Record how the NVD and CNA evidence supports this selected range.";
@@ -702,6 +751,8 @@ public partial class ReviewDefinitionsWindow : Window
         {
             if (Candidate.CandidateCnaDigest is not null && (Candidate.CandidateCnaDigest == "UNAVAILABLE" || string.IsNullOrWhiteSpace(Notes)))
                 throw new DefinitionPackValidationException($"{Candidate.Id} requires available CNA evidence and review notes.");
+            if (!VersionFormats.Contains(VersionFormat) || (VersionFormat == VPrefixFormat && string.IsNullOrWhiteSpace(Notes)))
+                throw new DefinitionPackValidationException($"{Candidate.Id} requires a supported version format and review notes for V-prefixed versions.");
             string software = Software.Trim();
             string minimum = Minimum.Trim();
             string maximum = Maximum.Trim();
@@ -725,7 +776,8 @@ public partial class ReviewDefinitionsWindow : Window
                     Type = "installed_software",
                     SoftwareName = software,
                     MinVersion = minimum,
-                    MaxVersion = maximum
+                    MaxVersion = maximum,
+                    VersionScheme = VersionFormat == VPrefixFormat ? SoftwareRuleMatcher.NumericVPrefix : null
                 }
             };
         }

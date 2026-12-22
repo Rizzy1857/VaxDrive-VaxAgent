@@ -19,6 +19,25 @@ public sealed class DefinitionLoaderTests : IDisposable
     public DefinitionLoaderTests() => Directory.CreateDirectory(_directory);
 
     [Fact]
+    public void SchemaTwoExplicitVersionSchemeRejectsLegacyOrUnknownSemantics()
+    {
+        var pack = ValidPack();
+        pack.SoftwareCveRules[0].Match = new RuleMatch
+        {
+            Type = "installed_software", SoftwareName = "Engineering Suite", MinVersion = "1.0", MaxVersion = "<2.0",
+            VersionScheme = SoftwareRuleMatcher.NumericVPrefix
+        };
+        Assert.Throws<DefinitionPackValidationException>(() => CreateLoader().Load(WriteSignedPack(pack)));
+        pack.SchemaVersion = 2;
+        Assert.Equal(SoftwareRuleMatcher.NumericVPrefix, CreateLoader().Load(WriteSignedPack(pack)).SoftwareCveRules[0].Match.VersionScheme);
+        pack.SoftwareCveRules[0].Match.VersionScheme = "unknown";
+        Assert.Throws<DefinitionPackValidationException>(() => CreateLoader().Load(WriteSignedPack(pack)));
+        pack.SoftwareCveRules[0].Match.VersionScheme = SoftwareRuleMatcher.NumericVPrefix;
+        pack.SchemaVersion = 3;
+        Assert.Throws<DefinitionPackValidationException>(() => CreateLoader().Load(WriteSignedPack(pack)));
+    }
+
+    [Fact]
     public void EncryptedRulesRequireInnerSignatureAndMatchingInventory()
     {
         var now = DateTimeOffset.UtcNow;

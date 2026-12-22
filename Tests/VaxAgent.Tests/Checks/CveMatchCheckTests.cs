@@ -24,8 +24,10 @@ public class CveMatchCheckTests
         Assert.Contains("unavailable", result.Error, StringComparison.OrdinalIgnoreCase);
     }
 
-    [Fact]
-    public void SignedEncryptedReviewedRulesPreserveCollectorBoundaryResults()
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    public void SignedEncryptedReviewedRulesPreserveCollectorBoundaryResults(int schema, bool vPrefix)
     {
         var now = DateTimeOffset.UtcNow;
         using var signer = ECDsa.Create(ECCurve.NamedCurves.nistP256);
@@ -36,7 +38,7 @@ public class CveMatchCheckTests
         });
         var pack = new DefinitionPack
         {
-            SchemaVersion = 1, Sequence = 42, PackVersion = "fixture", PublisherKeyId = "fixture",
+            SchemaVersion = schema, Sequence = 42, PackVersion = "fixture", PublisherKeyId = "fixture",
             Generated = now.AddMinutes(-1).ToString("O"), ExpiresAt = now.AddDays(1).ToString("O"),
             SoftwareCveRules =
             [
@@ -46,6 +48,7 @@ public class CveMatchCheckTests
                     Match = new() { Type = "installed_software", SoftwareName = "Engineering Suite", MinVersion = "2.0", MaxVersion = "2.0" } }
             ]
         };
+        if (vPrefix) foreach (var rule in pack.SoftwareCveRules) rule.Match.VersionScheme = SoftwareRuleMatcher.NumericVPrefix;
         byte[] Sign(byte[] data) => JsonSerializer.SerializeToUtf8Bytes(new DefinitionSignatureEnvelope
         {
             SignatureVersion = 1, KeyId = "fixture", Algorithm = "ECDSA_P256_SHA256_P1363",
@@ -61,7 +64,7 @@ public class CveMatchCheckTests
         var verified = UsbDefinitionInventory.Verify(loader, inventoryBytes, Sign(inventoryBytes), stream, now);
         var decrypted = EncryptedDefinitionPack.Decrypt(loader, verified, encrypted, recipient, now);
 
-        var software = new SoftwareEntry { DisplayName = "Engineering Suite", DisplayVersion = "2.0.0" };
+        var software = new SoftwareEntry { DisplayName = "Engineering Suite", DisplayVersion = vPrefix ? "V2.0.0" : "2.0.0" };
         string[] expected = pack.SoftwareCveRules.Where(rule =>
             SoftwareRuleMatcher.Evaluate(rule.Match, software) == SoftwareRuleMatch.Match).Select(rule => rule.Id).ToArray();
         var context = new ScanContext();

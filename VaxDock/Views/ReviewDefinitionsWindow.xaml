@@ -117,7 +117,10 @@
                                     <Button DockPanel.Dock="Right" Content="Next incomplete" Click="Next_Click"/>
                                     <TextBlock Text="{Binding Candidate.Id}" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
                                 </DockPanel>
-                                <Button Content="Import CNA CVE JSON" Click="ImportCna_Click" HorizontalAlignment="Left" Margin="0,6" ToolTip="Select the matching published CVE JSON 5 record"/>
+                                <WrapPanel Margin="0,6">
+                                    <Button x:Name="FetchCnaButton" Content="Fetch CNA evidence" Click="FetchCna_Click" Margin="0,0,8,0"/>
+                                    <Button x:Name="ImportCnaButton" Content="Import CNA CVE JSON" Click="ImportCna_Click" ToolTip="Select the matching published CVE JSON 5 record"/>
+                                </WrapPanel>
                                 <TextBlock Text="{Binding Context}" Foreground="#C5BED4" TextWrapping="Wrap"/>
                                 <StackPanel>
                                     <StackPanel.Style>
@@ -142,6 +145,9 @@
                                     </StackPanel>
                                 </UniformGrid>
                                 <TextBlock Text="Use &lt;3.2 for versions before 3.2 or >2.0 for versions after 2.0. Leave an open end blank." TextWrapping="Wrap" Foreground="#C5BED4" Margin="0,6,0,0"/>
+                                <TextBlock Text="Installed version format" Style="{StaticResource Caption}"/>
+                                <ComboBox ItemsSource="{Binding VersionFormats}" SelectedItem="{Binding VersionFormat}"
+                                          Foreground="#151020" AutomationProperties.Name="Installed version format"/>
                                 <TextBlock Text="Source URL" Style="{StaticResource Caption}"/>
                                 <ComboBox IsEditable="True" IsTextSearchEnabled="False" ItemsSource="{Binding Sources}" Margin="0"
                                           Text="{Binding Advisory, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>

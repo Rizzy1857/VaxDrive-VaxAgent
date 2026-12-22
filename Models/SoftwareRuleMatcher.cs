@@ -1,4 +1,4 @@
-﻿namespace VaxDrive.Models;
+namespace VaxDrive.Models;
 
 internal enum SoftwareRuleMatch
 {
@@ -9,6 +9,7 @@ internal enum SoftwareRuleMatch
 
 internal static class SoftwareRuleMatcher
 {
+    internal const string NumericVPrefix = "numeric-v-prefix";
     internal static SoftwareRuleMatch Evaluate(RuleMatch rule, SoftwareEntry software)
     {
         string target = rule.SoftwareName ?? string.Empty;
@@ -19,13 +20,17 @@ internal static class SoftwareRuleMatcher
             : software.DisplayName.Contains(target, StringComparison.OrdinalIgnoreCase);
         if (!nameMatches) return SoftwareRuleMatch.NoMatch;
 
+        if (rule.VersionScheme is not (null or NumericVPrefix)) return SoftwareRuleMatch.UnsupportedVersion;
+        string installedVersion = software.DisplayVersion;
+        if (rule.VersionScheme == NumericVPrefix && installedVersion.Length > 0 && installedVersion[0] is 'V' or 'v')
+            installedVersion = installedVersion[1..];
         string? lower = rule.MinVersion;
         string? upper = rule.MaxVersion;
         if (string.IsNullOrEmpty(lower) && string.IsNullOrEmpty(upper))
-            return TryParseSemVer(software.DisplayVersion, out _) ? SoftwareRuleMatch.Match : SoftwareRuleMatch.UnsupportedVersion;
+            return rule.VersionScheme is null && TryParseSemVer(installedVersion, out _) ? SoftwareRuleMatch.Match : SoftwareRuleMatch.UnsupportedVersion;
 
         if (!DefinitionVersionRange.TryParse(lower, upper, out var min, out var max) ||
-            !DefinitionVersionRange.TryNumeric(software.DisplayVersion, out var installed))
+            !DefinitionVersionRange.TryNumeric(installedVersion, out var installed))
             return SoftwareRuleMatch.UnsupportedVersion;
 
         bool matches = (min is null || (lower?.StartsWith('>') == true ? installed > min : installed >= min)) &&

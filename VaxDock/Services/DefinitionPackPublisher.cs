@@ -38,6 +38,7 @@ internal static class DefinitionPackPublisher
 
             var pack = new DefinitionPack
             {
+                SchemaVersion = rules.Any(rule => rule.Match.VersionScheme is not null) ? 2 : 1,
                 PackVersion = "reviewed-" + sequence.ToString(CultureInfo.InvariantCulture),
                 Sequence = sequence,
                 PublisherKeyId = keyId,

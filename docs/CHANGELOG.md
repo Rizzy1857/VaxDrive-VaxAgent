@@ -16,6 +16,7 @@ Reframed scope around retained evidence and remediation verification; documented
 - Removed fabricated applicability ranges from new NVD candidates. Candidates require review before publication.
 - Added bounded historical NVD refresh, per-candidate source snapshots, offline rebuilding, vendor-specific product mapping, distinct version ranges and individual review for uncertain applicability.
 - Added local CNA CVE JSON 5 import, retained source snapshots and review notes with provenance. Added a read-only proposed software assessment preview against receipt-verified encrypted inventories using the shared Agent matcher.
+- Added official per-CVE record fetching and observed Siemens and Mitsubishi version-format suggestions. Definition schema 2 explicitly enables numeric V-prefixed matching on compatible Agents. Rebuilt all 355 saved NVD records and checked 117 generated boundaries across seven sampled CVEs.
 - Stopped token creation during Dock import. Legacy token reads now enforce a 32-byte size and reject linked token paths. Evidence validation rejects null collection entries.
 - Protected CSV exports against spreadsheet formulas, applied suppression expiry to active findings, and prevented older scans from overwriting newer device information.
 - Restricted engineering USB preparation to manifest-listed files and the manifest. Undeclared files and linked entries block copying.

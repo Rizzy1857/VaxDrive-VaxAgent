@@ -162,7 +162,7 @@ public sealed class TrustedDefinitionPackLoader
 
     private static void Validate(DefinitionPack pack, string verifiedKeyId, long minimumSequence, DateTimeOffset now)
     {
-        if (pack.SchemaVersion != 1) throw new DefinitionPackValidationException("Unsupported definition schema version.");
+        if (pack.SchemaVersion is not (1 or 2)) throw new DefinitionPackValidationException("Unsupported definition schema version.");
         if (!string.Equals(pack.PublisherKeyId, verifiedKeyId, StringComparison.Ordinal))
             throw new DefinitionPackValidationException("Definition publisher key does not match its signature metadata.");
         if (pack.Sequence < minimumSequence) throw new DefinitionPackValidationException("Definition pack sequence is older than the accepted sequence.");
@@ -182,6 +182,11 @@ public sealed class TrustedDefinitionPackLoader
         {
             if (string.IsNullOrWhiteSpace(rule.Id) || rule.Id.Length > 128 || rule.Component.Length > 256)
                 throw new DefinitionPackValidationException("Definition rule contains an invalid identifier or component.");
+            if (rule.Match is null || (rule.Match.VersionScheme is not null &&
+                (pack.SchemaVersion != 2 || rule.Match.VersionScheme != SoftwareRuleMatcher.NumericVPrefix ||
+                 !string.Equals(rule.Match.Type, "installed_software", StringComparison.OrdinalIgnoreCase) ||
+                 !DefinitionVersionRange.TryParse(rule.Match.MinVersion, rule.Match.MaxVersion, out _, out _))))
+                throw new DefinitionPackValidationException("Unsupported version matching scheme or invalid bounds.");
             if (!string.IsNullOrEmpty(rule.RemediationId) && !cardIds.Contains(rule.RemediationId))
                 throw new DefinitionPackValidationException($"Definition rule '{rule.Id}' refers to a missing remediation.");
         }

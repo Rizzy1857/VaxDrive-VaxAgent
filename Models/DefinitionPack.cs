@@ -102,6 +102,10 @@ public sealed class RuleMatch
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? CandidateVendor { get; set; }
 
+    [JsonPropertyName("version_scheme")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? VersionScheme { get; set; }
+
     [JsonPropertyName("feature")]
     public string? Feature { get; set; }
 

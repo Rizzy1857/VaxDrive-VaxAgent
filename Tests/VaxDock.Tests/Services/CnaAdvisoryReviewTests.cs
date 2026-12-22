@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Http;
 using System.IO;
 using System.Text;
 using VaxDrive.Models;
@@ -10,11 +12,90 @@ public sealed class CnaAdvisoryReviewTests
 {
     private const string Id = "CVE-2025-12345";
 
-    private static byte[] Record(string versions, string extraProduct = "", string state = "PUBLISHED") => Encoding.UTF8.GetBytes($$$$"""
+    private static byte[] Record(string versions, string extraProduct = "", string state = "PUBLISHED", string vendor = "Example") => Encoding.UTF8.GetBytes($$$$"""
         {"dataType":"CVE_RECORD","dataVersion":"5.1","cveMetadata":{"cveId":"{{{{Id}}}}","state":"{{{{state}}}}"},"containers":{"cna":{
-        "affected":[{"vendor":"Example","product":"Engineering Suite","defaultStatus":"unaffected","versions":[{{{{versions}}}}]{{{{extraProduct}}}}}],
+        "affected":[{"vendor":"{{{{vendor}}}}","product":"Engineering Suite","defaultStatus":"unaffected","versions":[{{{{versions}}}}]{{{{extraProduct}}}}}],
         "references":[{"url":"https://example.test/advisory"}]}}}
         """);
+
+    [Theory]
+    [InlineData("unknown")]
+    [InlineData("n/a")]
+    [InlineData("   ")]
+    public void UnknownVendorDoesNotProduceAnIdentitySuggestion(string vendor)
+    {
+        var result = CnaAdvisoryReview.Analyze(Record("""{"version":"1.2.3","status":"affected"}""", vendor: vendor), Id);
+        Assert.Empty(result.Options);
+    }
+
+    [Fact]
+    public void SiemensCustomPrefixedNumericBoundsRequireTheExplicitVersionScheme()
+    {
+        var result = CnaAdvisoryReview.Analyze(Record(
+            """{"version":"0","lessThan":"V3.5.8.2","versionType":"custom","status":"affected"}""", vendor: "Siemens"), Id);
+        var rule = Assert.Single(result.Options);
+        Assert.Equal("", rule.MinVersion);
+        Assert.Equal("<3.5.8.2", rule.MaxVersion);
+        Assert.Equal(SoftwareRuleMatcher.NumericVPrefix, rule.VersionScheme);
+        Assert.Contains(result.Evidence, line => line.Contains("Confirm the installed version format"));
+        Assert.Equal(SoftwareRuleMatch.Match, SoftwareRuleMatcher.Evaluate(rule,
+            new SoftwareEntry { DisplayName = "Engineering Suite", DisplayVersion = "V3.5.8.1" }));
+        Assert.Equal(SoftwareRuleMatch.NoMatch, SoftwareRuleMatcher.Evaluate(rule,
+            new SoftwareEntry { DisplayName = "Engineering Suite", DisplayVersion = "V3.5.8.2" }));
+        Assert.Equal(SoftwareRuleMatch.UnsupportedVersion, SoftwareRuleMatcher.Evaluate(rule,
+            new SoftwareEntry { DisplayName = "Engineering Suite", DisplayVersion = "V3.5.8.1-beta" }));
+        Assert.Empty(CnaAdvisoryReview.Analyze(Record(
+            """{"version":"0","lessThan":"V3.5.8.2","versionType":"custom","status":"affected"}"""), Id).Options);
+    }
+
+    [Theory]
+    [InlineData("Versions 10.97 to 10.97.1", "10.97", "10.97.1")]
+    [InlineData("versions 11.03 and prior", "", "11.03")]
+    public void MitsubishiExplicitNumericTextRangesAreReviewSuggestions(string text, string lower, string upper)
+    {
+        var result = CnaAdvisoryReview.Analyze(Record(
+            $$"""{"version":"{{text}}","status":"affected"}""", vendor: "Mitsubishi Electric Corporation"), Id);
+        var rule = Assert.Single(result.Options);
+        Assert.Equal(lower, rule.MinVersion);
+        Assert.Equal(upper, rule.MaxVersion);
+        Assert.Null(rule.VersionScheme);
+        Assert.Contains(result.Evidence, line => line.Contains("Confirm the original advisory"));
+    }
+
+    [Fact]
+    public async Task FetchUsesOfficialCveListAndFailedRequestPreservesPreviousEvidence()
+    {
+        string directory = Directory.CreateTempSubdirectory("cna-fetch-").FullName;
+        try
+        {
+            byte[] bytes = Record("""{"version":"2.0","status":"affected"}""");
+            var handler = new CveFeed(bytes);
+            using var client = new HttpClient(handler);
+            var result = await CnaAdvisoryReview.FetchAsync(client, directory, Id, CancellationToken.None);
+            Assert.Single(result.Options);
+            Assert.Equal("https://raw.githubusercontent.com/CVEProject/cvelistV5/main/cves/2025/12xxx/CVE-2025-12345.json", handler.RequestUri);
+            handler.Fail = true;
+            await Assert.ThrowsAsync<HttpRequestException>(() =>
+                CnaAdvisoryReview.FetchAsync(client, directory, Id, CancellationToken.None));
+            Assert.Equal(bytes, File.ReadAllBytes(CnaAdvisoryReview.SavedPath(directory, Id)));
+        }
+        finally { Directory.Delete(directory, true); }
+    }
+
+    private sealed class CveFeed(byte[] bytes) : HttpMessageHandler
+    {
+        internal bool Fail;
+        internal string? RequestUri;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            RequestUri = request.RequestUri!.AbsoluteUri;
+            Assert.Null(request.Headers.Authorization);
+            return Task.FromResult(new HttpResponseMessage(Fail ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(bytes)
+            });
+        }
+    }
 
     [Fact]
     public void PreservesExactInclusiveExclusiveAndOpenBounds()
