@@ -210,19 +210,20 @@ internal sealed class FieldVisit(UsbIssue issue, byte[] manifest, byte[] signatu
         _reservation = ReserveLocally(checkpointDirectory, issue);
     }
 
-    internal void Save(ScanResult result, string directory, Vax2RecipientKey recipient, byte[] build)
+    internal void Save(ScanResult result, Vax2RecipientKey recipient, byte[] build)
     {
         ConfirmFiles();
-        PublishResult(issue, manifest, signer, result, directory, recipient, build, expiry.BeginPublication,
+        PublishResult(issue, manifest, signer, result, VolumePath, recipient, build, expiry.BeginPublication,
             () => { if (!media.IsPresent()) throw new IOException("USB selection changed during publication."); });
     }
 
-    internal static void PublishResult(UsbIssue issue, byte[] manifest, ECDsa signer, ScanResult result, string directory,
+    internal static void PublishResult(UsbIssue issue, byte[] manifest, ECDsa signer, ScanResult result, string volumeRoot,
         Vax2RecipientKey recipient, byte[] build, Action authorize, Action confirmMedia)
     {
+        string directory = Path.Combine(volumeRoot, "results");
         CheckDirectory(directory);
         if (Directory.EnumerateFileSystemEntries(directory).Any() ||
-            !Read(Path.Combine(directory, "..", "verification", "manifest.json"), 16384).AsSpan().SequenceEqual(manifest))
+            !Read(Path.Combine(volumeRoot, "verification", "manifest.json"), 16384).AsSpan().SequenceEqual(manifest))
             throw new IOException("The visit changed during collection.");
         var id = Guid.Parse(result.ScanId);
         var json = JsonSerializer.SerializeToUtf8Bytes(result);

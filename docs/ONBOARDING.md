@@ -1,5 +1,7 @@
 # Developer onboarding
 
+For current USB evidence and deployment gates, see [lab qualification](FIELD_QUALIFICATION.md) and the [local Start Scan workflow](SETUP.md#install-the-local-start-scan-shortcut).
+
 The project is a prototype being narrowed into an offline evidence and remediation workflow. Start with [PRODUCT_DIRECTION](PRODUCT_DIRECTION.md), [SECURITY_AUDIT](SECURITY_AUDIT.md), [ARCHITECTURE](ARCHITECTURE.md), then the ordered [ROADMAP](ROADMAP.md).
 
 The current source does not fulfill historic promises of hardware-bound keys, passive-only scanning, legacy Windows support, complete YARA detection or production signing. Treat comments such as “trap avoided” and historical checked milestones as hypotheses to verify against code and tests.

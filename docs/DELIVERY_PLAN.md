@@ -16,7 +16,7 @@ This plan covers the feature inventory discussed on 14 December. The [engineerin
 | Vulnerability rules | Dock supports NVD candidate review, product filtering and suggestions. An authorized publisher reviews applicability and vendor references, signs the selected rules, and can export an encrypted USB definition package. |
 | USB preparation | Dock can provision the registration certificate and verify the encrypted definition inventory. Update USB explicitly reports whether it only screened the drive or also verified the package. A successful check on a drive with no open visit leaves it unissued. |
 | Evidence return | For a reserved visit, Dock verifies signed receipts against returned results, stores the encrypted archive, records cleanup and reconciles closure. The audit outbox stores events locally. |
-| Field qualification | Physical removal, safe ejection, Windows deployment and a complete operator checkout-to-return drill still need evidence from the target environment. |
+| Field qualification | Same-host physical checkout-to-return passed in the Windows lab. Separate workstation deployment, confirmed ejection and target-environment qualification remain open. |
 
 On 15 December the Release solution compiled on arm64 macOS with .NET SDK 10.0.405, 41 warnings and zero errors. Agent help and version ran successfully and all 43 Agent tests passed. The normal Dock test host and dashboard require Windows Desktop. A diagnostic copy of the Dock tests using the Mac runtime passed 70 of 73 tests. Two USB tests required Windows kernel APIs and one review workflow test required COM. These results cover the checkout above. Run the standard suite on Windows for acceptance.
 
@@ -165,9 +165,11 @@ Dock records the reserving session, signed validity window, issuer public key fi
 
 ### M6 — Trusted start and assessment receipts
 
+The local Start Scan entry point and signed-executable shortcut installer are implemented. The 28 December [physical lab drill](FIELD_QUALIFICATION.md) verified checkout through return on one Windows machine using the console command. Signed shortcut installation, assigned and wrong-workstation trials, and plant endpoint acceptance remain open.
+
 **Owner** Agent engineering and plant IT · **Packages** 2–3 · **Needs** M5
 
-- [ ] Implement the signed local Start Scan shortcut and a clear operator checklist. Verify independently provisioned trust, enrolled workstation, visit, media, revocation freshness, sequence, release and staged definitions before enabling deliberate start.
+- [ ] Qualify the local Start Scan shortcut using the site-signed Agent and the [operator checklist](FieldOpsGuide.md). Verify independently provisioned trust, enrolled workstation, visit, media, revocation freshness, sequence, release and staged definitions before enabling deliberate start.
 - [ ] For the portable option, use trusted local staging and verify the exact copy executed. Reject unexpected files, links, changed media and missing assets. Apply site-approved scanner policy. Never rely on a USB-resident shortcut for the trust decision.
 - [ ] Retain local firmware, OS, software, service, task, port, USB history, process and CVE checks. Preserve per-module failures and the overall deadline. Keep diagnostic inventory-only mode visibly incomplete and separate from an authorized assessment. No automatic remediation or network discovery.
 - [ ] Write VAX2 results and signed receipts atomically with scan ID, visit, workstation, issue digest, sequence, previous receipt digest and result digest. Confirm read-back, record partial outcomes and request safe ejection. Reconcile orphaned results or receipts after interruption.

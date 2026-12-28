@@ -6,6 +6,8 @@ For the next M5 and M7 changes, follow the [NVD review roadmap](NVD_REVIEW_ROADM
 
 ## USB security priorities from the December meeting
 
+The 28 December lab trial verified one complete physical USB checkout, scan and return on a single Windows machine. Short checkout codes and the local Start Scan entry point are implemented. Next qualify signed deployment and wrong-workstation rejection across two disposable Windows machines. See the [lab evidence](FIELD_QUALIFICATION.md) and [setup guide](SETUP.md#install-the-local-start-scan-shortcut).
+
 **Implementation update.** Checkout now generates a visit-specific code. The field collector checks the signed visit, assigned workstation and expiry and produces a VAX2 result with a signed receipt. Field-only employees see simplified USB actions. The scanner gate captures bounded findings and persists volume holds for administrator review and rescan. See [operator setup](SETUP.md#using-a-signed-field-visit).
 
 **Remaining qualification and integration.** Test the Windows certificate path and live scanner output across languages. Qualify endpoint file quarantine, offline time enforcement and physical locking separately. Exercise interrupted publication, stale visits, lost codes and safe removal on actual hardware. The pilot currently permits one result per visit and uses the workstation clock.

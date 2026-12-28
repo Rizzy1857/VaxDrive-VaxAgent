@@ -9,6 +9,7 @@ using VaxDrive.VaxAgent.Checks;
 using VaxDrive.VaxAgent.Crypto;
 using VaxDrive.VaxAgent.Definitions;
 using VaxDrive.VaxAgent.Output;
+using VaxDrive.VaxDock.Services;
 
 namespace VaxDrive.VaxAgent;
 
@@ -16,7 +17,7 @@ public static class Program
 {
     public static int Run(string[] args) => Run(args, useVax2: false);
 
-    internal static int Run(string[] args, bool useVax2)
+    internal static int Run(string[] args, bool useVax2, bool startScan = false)
     {
         VaxDrive.VaxAgent.Diagnostics.CrashLogger.Initialize();
         try
@@ -24,9 +25,22 @@ public static class Program
             Console.WriteLine("[*] Starting VaxAgent...");
 
             // 1. Resolve paths
-            string drivePath = GetDrivePath(args);
+            string drivePath;
+            if (startScan)
+            {
+                var candidates = DockMedia.FindAll().Take(2).ToArray();
+                if (candidates.Length != 1)
+                    throw new IOException("Connect exactly one checked-out VAXDRIVE USB and launch Start Scan again.");
+                drivePath = candidates[0].Root;
+            }
+            else
+            {
+                drivePath = GetDrivePath(args);
+            }
             var volume = UsbEjection.Capture(drivePath);
             using var visit = FieldVisit.Open(drivePath);
+            if (startScan && visit is null)
+                throw new InvalidDataException("Start Scan requires an enrolled workstation and an issued visit.");
             visit?.Screen();
             using var recipient = useVax2 || visit is not null ? WindowsVax2Recipients.OpenEncryptionKey() : null;
             string defsPath = Path.Combine(visit?.VolumePath ?? drivePath, "definitions", "definitions.json");
@@ -91,7 +105,7 @@ public static class Program
                 if (visit is null)
                     writer.WriteVax2(result, resultsPath, recipient, SHA256.HashData(build));
                 else
-                    visit.Save(result, resultsPath, recipient, SHA256.HashData(build));
+                    visit.Save(result, recipient, SHA256.HashData(build));
                 Console.WriteLine("[+] Scan complete. VAX2 evidence encrypted for the enrolled Dock.");
             }
             else

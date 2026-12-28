@@ -1,16 +1,15 @@
 # VaxDrive
 
-**18 December update.** Use **Check out USB** to issue a signed visit. The administrator can set its maximum duration, and the pilot dashboard reports scanner progress. See the [USB security roadmap](docs/ROADMAP.md#usb-security-priorities-from-the-december-meeting) for access codes, offline expiry, quarantine and employee screens.
-
 Portable evidence collection and offline assessment for Windows OT assets.
 
-**Engineering build, 15 December 2026.** Dock supports Windows role checks, reviewed definition publishing, encrypted definition export, and verified returns for reserved USB visits. Physical USB qualification and a Windows end-to-end run remain open. See the [current workflow and verification results](docs/DELIVERY_PLAN.md#december-15-implementation-and-verification).
+**Engineering status, 28 December 2026.** A physical USB checkout, local Agent scan, encrypted archive, cleanup and visit closure passed on one Windows lab machine. The preferred field deployment uses a signed local Agent and a data-only USB. Separate OT workstation qualification and independent Windows ejection confirmation remain open. See the [lab verification](docs/FIELD_QUALIFICATION.md) and [deployment guide](docs/SETUP.md#install-the-local-start-scan-shortcut).
+
 
 ## Product purpose
 
 Help an analyst answer: **What is installed, what changed, which exposures are supported by evidence, and did the approved remediation work?** Collect once during an authorized visit; retain evidence in VaxDock and reassess it when reviewed intelligence changes. This is the proposed direction, not a claim that all of these capabilities exist today.
 
-- **VaxAgent:** operator-launched Windows collector on removable media.
+- **VaxAgent:** operator-launched Windows collector. The managed deployment uses a locally installed Agent with a checked-out USB.
 - **VaxDock:** Windows WPF application for importing results, reviewing findings, and exporting reports.
 - **VaxDrive:** the removable-media workflow, not a hardware security boundary by itself.
 

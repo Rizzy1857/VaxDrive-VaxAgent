@@ -40,7 +40,7 @@ internal sealed class VisitCodeAttempts : IDisposable
             throw new InvalidDataException("Visit access code locked after failed attempts. Return to Dock for reissue.");
         int previous = _failures;
         Save(previous + 1);
-        if (!SignedUsbRecords.AcceptsCode(issue, input.ToString()))
+        if (!SignedUsbRecords.AcceptsCode(issue, input))
             return false;
         // A successful code check permits screening; the existing sequence reservation
         // is consumed immediately before inventory. Scanner failures can be retried.
@@ -64,7 +64,7 @@ internal sealed class VisitCodeAttempts : IDisposable
         if (Console.IsInputRedirected || Console.IsOutputRedirected)
             throw new InvalidDataException("Start Scan requires an interactive console for private access code entry.");
         using var attempts = new VisitCodeAttempts(Path.Combine(checkpointDirectory, $"{issue.VisitId:N}.attempts"));
-        Span<char> input = stackalloc char[32];
+        Span<char> input = stackalloc char[SignedUsbRecords.MaximumCodeInputLength];
         try
         {
             while (attempts.Remaining > 0)

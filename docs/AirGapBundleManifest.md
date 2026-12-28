@@ -1,5 +1,7 @@
 # Release bundle contract
 
+Managed Start Scan uses an independently signed local Agent and a data-only USB. This engineering bundle is for evaluation. See [workstation setup](SETUP.md#install-the-local-start-scan-shortcut).
+
 Target release contract; the current scripts implement only a closed, hashed, explicitly unsigned engineering-bundle subset. See A14/A15 in [SECURITY_AUDIT](SECURITY_AUDIT.md). `MANIFEST OK` establishes internal hash-list generation, not publisher authenticity or field readiness.
 
 One release pipeline must produce a clean, closed set of files. Separate collector distribution, Dock installation and writable evidence; choose one explicit layout and use it consistently in launcher, root resolver, packager and tests. No dummy DLLs, credentials, build caches or undeclared executables may ship.

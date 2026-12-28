@@ -6,6 +6,13 @@ Reframed scope around retained evidence and remediation verification; documented
 
 # Changelog
 
+## 28 December 2026 — USB visit and local Agent deployment
+
+- Added 16-character visit codes and a Copy code action. Updated Agents continue accepting legacy 32-character codes.
+- Fixed result publication on Windows extended volume paths and added a regression test.
+- Added the local Start Scan command and an installer for a Start menu shortcut that checks the Agent signature and independently approved release digest.
+- Verified a full physical USB checkout and return on one Windows lab machine. See [lab results and remaining gates](FIELD_QUALIFICATION.md).
+
 ## Unreleased — USB pilot and security hardening
 
 - Added an opt-in **Update USB** pilot in VaxDock. Insertion reports drive presence. The operator confirms the selected volume before malware scanning.

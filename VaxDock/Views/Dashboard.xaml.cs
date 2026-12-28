@@ -473,12 +473,15 @@ public partial class Dashboard : Window
             }, token), cancellation.Token, CheckAuthorization, progress, registry.RecordIsolation);
             if (issued is not null && failure is null)
             {
-                if (!_closed)
-                    MessageBox.Show(this, $"Record this visit code now. It appears once.\n\n{accessCode}\n\nExpires {issued.ExpiresAt:u}. Press OK to request ejection.",
-                        "USB visit code", MessageBoxButton.OK, MessageBoxImage.Information);
+                bool saved = !_closed && new UsbVisitCodeWindow(accessCode!, issued.ExpiresAt)
+                {
+                    Owner = this
+                }.ShowDialog() == true;
                 accessCode = null;
-                UsbStatusText.Text = $"Visit {issued.VisitId:N} issued to workstation {issued.WorkstationId:D}. Expires {issued.ExpiresAt:u}.";
-                await EjectAsync(media);
+                UsbStatusText.Text = saved
+                    ? $"Visit {issued.VisitId:N} issued to workstation {issued.WorkstationId:D}. Expires {issued.ExpiresAt:u}."
+                    : "Visit issued. Ejection was not requested because the code dialog was dismissed.";
+                if (saved) await EjectAsync(media);
                 return;
             }
             cancellation.Token.ThrowIfCancellationRequested();

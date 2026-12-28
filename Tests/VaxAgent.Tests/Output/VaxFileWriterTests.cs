@@ -30,15 +30,17 @@ public sealed class VaxFileWriterTests
             var signed = SignedUsbRecords.SignIssue(issue, issuer, now);
             File.WriteAllBytes(Path.Combine(verification.FullName, "manifest.json"), signed.Payload);
 
+            // The Windows extended path prefix disables dot-segment normalization.
+            string visitRoot = OperatingSystem.IsWindows() ? @"\\?\" + root.FullName : root.FullName;
             var scan = new ScanResult();
-            FieldVisit.PublishResult(issue, signed.Payload, worker, scan, results, recipient, SHA256.HashData([1]), () => { }, () => { });
+            FieldVisit.PublishResult(issue, signed.Payload, worker, scan, visitRoot, recipient, SHA256.HashData([1]), () => { }, () => { });
             string prefix = Path.Combine(results, Guid.Parse(scan.ScanId).ToString("N"));
             var receipt = SignedUsbRecords.VerifyReceiptAndResult(File.ReadAllBytes(prefix + ".receipt.json"),
                 File.ReadAllBytes(prefix + ".receipt.sig"), worker, issue,
                 Convert.ToHexString(SHA256.HashData(signed.Payload)), station, 1, null,
                 File.ReadAllBytes(prefix + ".vax"));
             Assert.Equal(Guid.Parse(scan.ScanId), receipt.ScanId);
-            Assert.Throws<IOException>(() => FieldVisit.PublishResult(issue, signed.Payload, worker, scan, results, recipient, SHA256.HashData([1]), () => { }, () => { }));
+            Assert.Throws<IOException>(() => FieldVisit.PublishResult(issue, signed.Payload, worker, scan, visitRoot, recipient, SHA256.HashData([1]), () => { }, () => { }));
         }
         finally { root.Delete(true); }
     }

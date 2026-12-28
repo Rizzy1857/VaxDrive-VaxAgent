@@ -1,5 +1,7 @@
 # Architecture: observed implementation and proposed boundary
 
+The managed field deployment uses a signed local Agent with a data-only USB. The [workstation setup](SETUP.md#install-the-local-start-scan-shortcut) documents the local entry point, and the [lab evidence](FIELD_QUALIFICATION.md) records its qualification status.
+
 Updated 2026-12-15. Findings refer to [SECURITY_AUDIT](SECURITY_AUDIT.md). Target components below remain design requirements unless the current-status text says otherwise.
 
 ## Current compiled paths

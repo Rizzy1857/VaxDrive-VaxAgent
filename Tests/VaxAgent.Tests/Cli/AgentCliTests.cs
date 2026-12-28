@@ -66,6 +66,15 @@ public class AgentCliTests
         Assert.Equal(7, result);
     }
 
+    [Theory]
+    [InlineData(false, 7)]
+    [InlineData(true, 2)]
+    public void StartScanRejectsRootOverride(bool overrideRoot, int expected)
+    {
+        string[] args = overrideRoot ? ["--start-scan", @"X:\"] : ["--start-scan"];
+        Assert.Equal(expected, AgentCli.Run(args, _ => 99, _ => 99, () => 7));
+    }
+
     [Fact]
     public void Run_Version_DoesNotInvokeScan()
     {

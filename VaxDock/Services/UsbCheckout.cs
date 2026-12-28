@@ -55,7 +55,7 @@ internal static class UsbCheckout
 
             var issue = new UsbIssue(2, mediaId, Guid.NewGuid(), visits.NextIssueSequence(mediaId), now, expires,
                 inventory.PackVersion, inventory.Database, policy.WorkstationId, SignedUsbRecords.KeyDigest(workstation));
-            accessCode = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+            accessCode = SignedUsbRecords.NewAccessCode();
             issue = issue with
             {
                 AccessDigest = SignedUsbRecords.AccessDigest(issue.VisitId, accessCode),

@@ -96,10 +96,34 @@ internal static class SignedUsbRecords
     internal static string AccessDigest(Guid visit, string code) =>
         Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{visit:N}/{code}")));
 
-    internal static bool AcceptsCode(UsbIssue issue, string code) =>
-        issue.AccessDigest is { Length: 64 } digest && digest.All(char.IsAsciiHexDigit) && code.Length == 32 && code.All(char.IsAsciiHexDigit) &&
-        CryptographicOperations.FixedTimeEquals(Convert.FromHexString(digest),
-            Convert.FromHexString(AccessDigest(issue.VisitId, code.ToUpperInvariant())));
+    private const string VisitCodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    internal const int MaximumCodeInputLength = 64;
+
+    internal static string NewAccessCode() => RandomNumberGenerator.GetString(VisitCodeAlphabet, 16);
+
+    internal static bool AcceptsCode(UsbIssue issue, ReadOnlySpan<char> code)
+    {
+        if (issue.AccessDigest is not { Length: 64 } digest || !digest.All(char.IsAsciiHexDigit) ||
+            code.Length > MaximumCodeInputLength)
+            return false;
+
+        Span<char> normalized = stackalloc char[32];
+        int length = 0;
+        foreach (char character in code)
+        {
+            if (character is ' ' or '-') continue;
+            if (length == normalized.Length || !char.IsAsciiLetterOrDigit(character)) return false;
+            normalized[length++] = char.ToUpperInvariant(character);
+        }
+
+        string canonical = new(normalized[..length]);
+        if (length == 16 ? !canonical.All(VisitCodeAlphabet.Contains) :
+            length != 32 || !canonical.All(char.IsAsciiHexDigit))
+            return false;
+
+        return CryptographicOperations.FixedTimeEquals(Convert.FromHexString(digest),
+            Convert.FromHexString(AccessDigest(issue.VisitId, canonical)));
+    }
 
     internal static string KeyDigest(ECDsa key) =>
         Convert.ToHexString(SHA256.HashData(key.ExportSubjectPublicKeyInfo()));

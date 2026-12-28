@@ -1,5 +1,7 @@
 # Evidence and incident handling
 
+For the normal return and ejection paths, see the [field guide](FieldOpsGuide.md). Preserve the USB and Dock archive when a scan or cleanup fails.
+
 This replaces earlier instructions that assumed working YARA, self-update and hardware integrations. Those capabilities are not established by the source audit. Follow the plant's approved incident and safety procedures; this tool does not authorize a reboot, network isolation, patch or process termination.
 
 | Event | Immediate handling | Interpretation and escalation |
