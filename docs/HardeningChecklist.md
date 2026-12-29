@@ -1,6 +1,6 @@
 # Release hardening and validation gates
 
-See [28 December lab evidence](FIELD_QUALIFICATION.md) for the checkout-to-return result and the remaining release gates.
+See [28 and 29 December lab evidence](FIELD_QUALIFICATION.md) for the physical and virtual USB trials, including unconfirmed ejection and the remaining release gates.
 
 2026-09-29. **All gates are unverified/open.** Checkboxes are not evidence by themselves. For each gate record commit, exact artifact hash, environment, command/test, result, reviewer and residual risk. Map failures to [SECURITY_AUDIT](SECURITY_AUDIT.md). A waiver cannot convert an unimplemented security boundary into a supported feature.
 

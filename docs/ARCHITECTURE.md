@@ -2,12 +2,17 @@
 
 The managed field deployment uses a signed local Agent with a data-only USB. The [workstation setup](SETUP.md#install-the-local-start-scan-shortcut) documents the local entry point, and the [lab evidence](FIELD_QUALIFICATION.md) records its qualification status.
 
-Updated 2026-12-15. Findings refer to [SECURITY_AUDIT](SECURITY_AUDIT.md). Target components below remain design requirements unless the current-status text says otherwise.
+Updated 2026-12-29. Findings refer to [SECURITY_AUDIT](SECURITY_AUDIT.md). Target components below remain design requirements unless the current-status text says otherwise.
 
 ## Current compiled paths
 
 ```text
-launcher.bat (operator-run) -> AgentCli
+Start menu shortcut -> installed VaxAgent.exe --start-scan
+  -> one removable VAXDRIVE, signed visit, workstation, employee, code and time checks
+  -> antivirus screening and signed definition verification
+  -> local assessment, VAX2 result and signed receipt, read-back, eject request
+
+Other AgentCli commands outside a managed visit
   --help/--version -> output only, with no scanner bootstrap
   --scan / --scan-vax2 [root] -> Program -> shared bounded publisher-signature DefinitionLoader
                 -> sequential isolated local checks under one overall deadline
@@ -15,8 +20,11 @@ launcher.bat (operator-run) -> AgentCli
                 -> --scan: media token -> HKDF -> AES-GCM + HMAC -> atomic VAX1
                 -> --scan-vax2: enrolled recipient -> RSA-OAEP-SHA256 + AES-GCM -> atomic VAX2
 
-VaxDock startup -> plaintext SQLite + drive-label polling
-  -> normal mode: malware screening -> bounded result traversal/read
+VaxDock startup -> Windows access check -> sign-in confirmation -> SQLite + drive-label polling
+  -> managed USB return: operator confirmation -> screening -> receipt and result verification
+  -> archive and local audit -> verified retirement -> closure and eject request
+
+Screened import formats
   -> VAX1: media token, HMAC verification, decryption
   -> VAX2: enrolled recipient private key, authenticated decryption
   -> strict bounded schema validation -> transaction
@@ -29,9 +37,9 @@ Dashboard -> NvdSyncService -> keyword/individual CVE retrieval
 
 The portable collector project now excludes network discovery, daemon/bootstrap, self-update, alert/report helpers, memory scanning, hardware-vendor stubs and Dock/NVD data code from compilation. Their source remains temporarily for deliberate removal or extraction and does not qualify those capabilities. Related placeholder tests are excluded from the collector qualification suite. The legacy wire format remains `VAX1 | nonce(12) | tag(16) | ciphertext length(4, big endian) | ciphertext | HMAC(32)`; HMAC covers nonce, ciphertext and tag. Do not alter this silently when changing keys or schemas.
 
-The default writer uses VAX1. The VAX2 path authenticates the envelope header and wrapped key and imports evidence as `vax2-recipient-only`. Windows machine policy pins recipient certificates and configures definition publisher keys and the minimum accepted definition sequence. See [setup](SETUP.md#vax2-recipient-certificate-enrollment).
+Legacy `--scan` outside a visit uses VAX1. Standalone VAX2 authenticates the envelope header and wrapped key and imports as `vax2-recipient-only`. After Dock verifies a signed visit receipt against the archived bytes, the scan has `vax2-signed-workstation` provenance. Windows machine policy pins recipient certificates and configures definition publisher keys and the minimum accepted definition sequence. See [setup](SETUP.md#vax2-recipient-certificate-enrollment).
 
-In the USB pilot, Update USB screens the selected media. For a drive without an open visit it can verify the registration certificate and signed inventory of encrypted definitions. For a reserved visit it verifies receipts, archives evidence and reconciles cleanup. Release access requires managed Windows policy. See the [current delivery status](DELIVERY_PLAN.md#december-15-implementation-and-verification) and [USB setup](SETUP.md#pilot-usb-registration-certificates).
+In the USB pilot, Update USB screens the selected media. For a drive without an open visit it can verify the registration certificate and signed inventory of encrypted definitions. For a reserved visit it verifies receipts, archives evidence and reconciles cleanup. Release access requires managed Windows policy. See the [current delivery status](DELIVERY_PLAN.md#current-delivery-status) and [USB setup](SETUP.md#pilot-usb-registration-certificates).
 
 ## Target architecture
 

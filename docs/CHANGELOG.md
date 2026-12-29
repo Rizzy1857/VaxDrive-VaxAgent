@@ -6,6 +6,13 @@ Reframed scope around retained evidence and remediation verification; documented
 
 # Changelog
 
+## 29 December 2026 — Dock findings and visit history
+
+- Fixed device counts, severity filters and scan-history risk scores for mixed-case severities such as `High`. Existing rows are counted correctly without changing the stored evidence. Added five regression cases.
+- Refreshed the selected USB's visit history after expired-visit reconciliation. Fixed the broken character in the scanner status message.
+- Recorded the [two-machine Windows trial](FIELD_QUALIFICATION.md), including the damaged return, successful retry and unconfirmed automatic ejection.
+- Removed `.env` from Git tracking while preserving the local file. Despite the earlier release note, the file was still tracked at `88e7020`. Historical values require private review.
+
 ## 28 December 2026 — USB visit and local Agent deployment
 
 - Added 16-character visit codes and a Copy code action. Updated Agents continue accepting legacy 32-character codes.

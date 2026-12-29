@@ -6,12 +6,26 @@
 
 1. Enroll the removable drive in Dock. Prepare the required directory layout and encrypted definitions, then provision the selected registration certificate as described in [setup](SETUP.md#pilot-usb-registration-certificates).
 2. Select **Update USB**. For media without an open visit, choose **Yes** to screen and verify or **No** for screening only. Read the result before removing the drive. Verification alone does not issue a visit or confirm Windows ejection.
-3. To issue a visit, use **Check out USB** and confirm the assigned workstation and configured time limit. Record the code privately and verify the UTC expiry. Press OK and wait for removal confirmation. After the field scan, read the Agent removal message. If either request fails, use Windows Safely Remove Hardware and wait for confirmation. If publication fails after reservation, keep the drive at Dock for reconciliation.
-4. For an existing reserved visit, confirm the account and operation shown. Dock checks the returned receipts and archives the evidence. Review any pending cleanup and confirm closure only when all expected results are accounted for. Final closure also requests removal. When enabled, ClamAV isolation can archive a detected file on Dock and remove it from the USB. Keep any drive with a detection at Dock for administrator review even after a clean follow-up scan.
+3. Choose **Check out USB**. Confirm the workstation and time limit. Save the code privately, check its UTC expiry, then select **I saved the code — eject USB**. Dismissing the dialog leaves the visit issued and skips the eject request. If you lose the code or publication fails, keep the drive at Dock for reconciliation.
+4. Wait for removal confirmation. If the app warns that removal is unconfirmed or the console disappears, keep the USB connected. Close open files, use Windows **Safely Remove Hardware** and wait for Windows confirmation. Follow this rule after checkout, scanning and final closure. Do not repeat a scan to retry ejection.
+
+Keep any drive with a detection at Dock for administrator review even after a clean follow-up scan. When enabled, ClamAV isolation can archive a detected file on Dock and remove it from the USB.
 
 ### Start Scan on an enrolled workstation
 
-Open **VaxDrive Start Scan** from the workstation Start menu with exactly one checked-out VAXDRIVE attached. Enter the code at the private prompt. Spaces, hyphens and case are ignored. If Dock reports ejection unconfirmed, close open files and use Windows **Safely Remove Hardware**. The [setup guide](SETUP.md#install-the-local-start-scan-shortcut) covers IT installation. See [lab qualification](FIELD_QUALIFICATION.md) for the verified scope.
+Open **VaxDrive Start Scan** from the workstation Start menu with exactly one checked-out VAXDRIVE attached. Enter the code at the private prompt. Spaces, hyphens and case are ignored. Three incorrect entries lock that visit on the current Windows profile, including after a restart of the Agent. Return locked or expired media to Dock. The visit timer limits Agent use. It cannot lock files in Explorer.
+
+### Return a scanned USB
+
+Use **Update or return USB** in the employee view or **Update USB** on the full dashboard. Check the displayed account and visit each time. A normal return requires three separate confirmations.
+
+1. **Archive.** Dock verifies the receipt and saves the encrypted result. The USB copy remains.
+2. **Retire the result.** Confirm the previously archived result before Dock removes its USB copy. Keep the receipt files in place.
+3. **Close the visit.** Confirm all expected results are accounted for. Check **My USB visits** for the closed status and follow the removal guidance above.
+
+Before reuse, an administrator selects **USB registrations → Prepare returned USB** to clear the verified visit metadata. If an expired visit has no evidence, follow [expired visit reconciliation](SETUP.md#reconcile-expired-or-completed-visits). Preserve any unexpected or incomplete files for review.
+
+The [setup guide](SETUP.md#install-the-local-start-scan-shortcut) covers IT installation. See [lab qualification](FIELD_QUALIFICATION.md) for the verified scope.
 
 Before issuing a schema 2 definition pack that includes V-prefixed numeric matching, verify that the portable Agent supports definition schema 2. Older Agents reject such a pack and cannot provide a valid vulnerability assessment.
 

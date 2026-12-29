@@ -63,6 +63,35 @@ public sealed class FindingsStateManagerTests : IDisposable
         Assert.Equal("Verified", cmd.ExecuteScalar()); // Should update to verified
     }
 
+    [Theory]
+    [InlineData("Critical", 1, 0, 0, 0, 10)]
+    [InlineData("High", 0, 1, 0, 0, 7)]
+    [InlineData("HIGH", 0, 1, 0, 0, 7)]
+    [InlineData("medium", 0, 0, 1, 0, 4)]
+    [InlineData("lOw", 0, 0, 0, 1, 1)]
+    public void Summaries_CountOpenFindingsRegardlessOfSeverityCase(
+        string severity, int critical, int high, int medium, int low, int risk)
+    {
+        using var command = DatabaseBootstrap.GetConnection().CreateCommand();
+        command.CommandText = "UPDATE Findings SET Severity = @severity WHERE Id = 1";
+        command.Parameters.AddWithValue("@severity", severity);
+        command.ExecuteNonQuery();
+
+        var devices = new DeviceRepository();
+        var scans = new ScanRepository();
+        var device = Assert.Single(devices.GetDeviceSummaries());
+        Assert.Equal((critical, high, medium, low),
+            (device.CriticalCount, device.HighCount, device.MediumCount, device.LowCount));
+        var scan = Assert.Single(scans.GetScanHistory("DEV1"));
+        Assert.Equal(1, scan.OpenFindingCount);
+        Assert.Equal(risk, scan.RiskScore);
+
+        new FindingsStateManager().MarkResolved(1);
+        device = Assert.Single(devices.GetDeviceSummaries());
+        Assert.Equal(0, device.CriticalCount + device.HighCount + device.MediumCount + device.LowCount);
+        Assert.Equal(0, Assert.Single(scans.GetScanHistory("DEV1")).RiskScore);
+    }
+
     public void Dispose()
     {
         var conn = DatabaseBootstrap.GetConnection();

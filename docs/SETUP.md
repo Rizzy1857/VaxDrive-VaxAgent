@@ -13,15 +13,16 @@ dotnet build VaxAgent/VaxAgent.csproj -c Release
 dotnet build VaxDock/VaxDock.csproj -c Release
 dotnet test Tests/VaxAgent.Tests/VaxAgent.Tests.csproj -c Release
 dotnet test Tests/VaxDock.Tests/VaxDock.Tests.csproj -c Release
-dotnet list VaxAgent/VaxAgent.csproj package --vulnerable --include-transitive
-dotnet list VaxDock/VaxDock.csproj package --vulnerable --include-transitive
+dotnet list VaxDrive.slnx package --vulnerable --include-transitive
 ```
 
-These commands were not run during the source audit: the review host lacks `dotnet` and is not Windows. Capture failures as baseline work; do not suppress them or claim a passing build. Test projects and native/runtime dependencies also need advisory coverage. Vulnerability checks require access to current advisory data.
+Record failed and skipped tests separately. The [Windows verification](FIELD_QUALIFICATION.md) included the [optional live ClamAV fixture](#automatic-isolation-and-removal). The solution-wide NuGet check covers both apps and both test projects. It needs current advisory data. Review native and runtime dependencies separately.
 
-Do not run retired `InstallService.ps1`; it now exits with an error and makes no system changes. The replacement `PrepareUsb.ps1` only copies a verified engineering collector into a new versioned directory on a Windows-reported removable volume. It does not format media, change write-protection policy, overwrite an existing destination, or make the unsigned bundle field-ready. Test it with mocked disk APIs and disposable virtual disks. The baseline collector no longer compiles the active network-discovery surface, but that needs packet-capture confirmation on the packaged binary before plant use. Do not copy real keys into `.env`; the existing tracked file still requires private classification and history remediation under A18.
+The retired `InstallService.ps1` exits with an error and makes no system changes. The replacement `PrepareUsb.ps1` copies a verified engineering collector into a new versioned directory on a Windows-reported removable volume. It leaves formatting, write protection and existing files alone. Test with mocked disk APIs and disposable virtual disks. The baseline collector excludes active network discovery. Confirm packaged behavior with a packet capture before plant use.
 
-VaxDock runs a Microsoft Defender custom scan when it detects a Windows-reported removable volume labeled VAXDRIVE. Prepare Drive runs a fresh scan before writing a trusted definition pack. The scan runs without automatic remediation. Import and preparation remain blocked on detection, scanner failure, timeout or a detected volume change. Reinsert the drive to retry automatic import. Qualify Defender availability and permissions on the Dock workstation and verify the flow with disposable media before pilot use. This is a VaxDock application control. Plant endpoints and the standalone engineering copy script have their own workflows.
+Git ignores local `.env` files. Use `.env.example` for the template and keep credentials out of commits. Versions through `88e7020` include a tracked `.env`. Its owner still needs to review historical values privately and rotate any live credentials under A18.
+
+Managed Dock reports a connected VAXDRIVE and waits for the operator to select an action. The legacy automatic import path is disabled in managed mode. Microsoft Defender and any configured ClamAV scanner screen the selected drive before processing. Import and preparation remain blocked on detection, scanner failure, timeout or a detected volume change. Qualify scanner availability and permissions on the Dock workstation with disposable media before pilot use.
 
 ### Optional ClamAV scan
 
@@ -120,7 +121,9 @@ Automatic isolation covers nonempty files up to 16 MiB and archives their primar
 
 For the optional live ClamAV test set `VAX_TEST_USB_ROOT` to a writable test drive root and `VAX_TEST_CLAMSCAN` to the absolute scanner executable path before running the Dock tests. The fixture creates a random file and a control file in a new folder, uses a temporary private test signature, verifies detection and removal, rescans and removes the fixture. It uses a digest in place of the Windows vault. The separate Windows test exercises DPAPI recovery and removal by handle with a simulated detection. An interrupted request or missing outcome means containment is unconfirmed.
 
-After the visit code dialog closes, after the field Agent saves a signed result and its receipts, and after final visit closure, the application requests Windows removal. Keep the drive connected until confirmation. Automatic removal requires a removable drive with one identifiable partition and permission to inspect the disk and lock the volume. Dock and Agent retry up to three times. If removal is unconfirmed, close open files and use **Safely Remove Hardware**. Wait for Windows confirmation. Do not repeat checkout or collection just to retry ejection.
+Dock requests Windows removal after you acknowledge saving the code and after final visit closure. Dismissing the code dialog skips removal and leaves the visit issued. The field Agent requests removal after saving the encrypted result and signed receipt. Automatic removal requires a removable drive with one identifiable partition and permission to inspect the disk and lock the volume. Dock and Agent make up to three attempts.
+
+**A successful scan can leave the drive mounted.** If the console closes or removal is unconfirmed, keep the drive connected, close open files and use Windows **Safely Remove Hardware**. Wait for confirmation. Do not repeat checkout or collection just to retry ejection.
 
 Before deployment, run both test projects on Windows. On disposable media, compare disabled and enabled policy using an approved harmless antivirus test file. Check that no visit is issued, the hold survives restart, the recorded outcome agrees with endpoint history and only an administrator can release after a clean rescan. Repeat with a busy drive, a second partition, a standard user, interrupted removal and a changed drive letter. Verify the archived result after reconnecting and confirm intermediate return steps never eject.
 
@@ -138,19 +141,21 @@ Operators connect exactly one checked-out VAXDRIVE, open **VaxDrive Start Scan**
 Configure the field PC with the same three UsbCheckout policy values as Dock. Install the issuer public certificate and the assigned workstation certificate with its signing private key in Local Machine Personal. Keep the issuer private key on Dock. Configure VAX2 evidence encryption and encrypted definition decryption separately as described above. A workstation with UsbCheckout policy requires an issued visit for both scan commands.
 
 1. Choose **Check out USB** on Dock. Copy or record the four groups of four characters privately. Dock signs a digest tied to that visit and the registration certificate. Choose **I saved the code — eject USB** and wait for the removal result. Update Dock and Agent together before issuing new codes. Updated Agents also accept previously issued 32-character codes.
-2. Launch the trusted local Agent in a console with `VaxAgent.exe --scan-vax2 E:\` using the actual drive letter. Enter the code at the hidden prompt. Spaces, hyphens and letter case are ignored. Three attempts are allowed per process. The Agent checks the assigned workstation, signature, registration digest, definition package and time window. Older visits without a code require reconciliation with Dock.
-3. The pilot supports one assessment per issued visit. Return the drive with the encrypted result and both receipt files. A scan started before expiration may finish and preserve its evidence. If power fails during the three file writes, keep all files for review.
+2. Open **VaxDrive Start Scan** or run the installed `VaxAgent.exe --start-scan` in an interactive console. The Agent checks the assigned workstation, employee, signature, registration digest, definition package and time window. Enter the code at the hidden prompt. Spaces, hyphens and letter case are ignored. Three failed entries lock the visit on that Windows profile across launches. Return locked visits and older visits without a code to Dock.
+3. The pilot supports one assessment per visit. Expiry stops further collection. The Agent checks the deadline again before starting publication. Return the drive with the encrypted result and both receipt files. If writing is interrupted, preserve all files for review.
 4. A detection hold blocks normal pilot operations on that Dock. In **USB registrations**, select the volume and choose **Review hold and rescan**. Follow the approved endpoint antivirus procedure to isolate affected files. Enter a review reason and confirm a fresh scan before release. Scanner output is bounded and only recognized findings are displayed. Ambiguous failures block the operation without claiming a detection.
 
 The code gates Agent access. Physical drive access, offline clock integrity, cross-machine revocation and file-level containment depend on separate controls. Keep credentials and visit codes out of incident reports.
 
 ### Reconcile expired or completed visits
 
+For a normal return, use **Update USB** or **Update or return USB** three times. First archive the verified encrypted result, then retire its verified USB copy, then confirm that all evidence is accounted for and close the visit. See the [return checklist](FieldOpsGuide.md#return-a-scanned-usb).
+
 A held registration blocks visit reservation, publication, return and cleanup at the store layer until an authorized clean review. Unclassified Defender exit code 2 also creates a hold pending review; Dock does not automatically request remediation for this ambiguous result. Whole-volume Defender remediation is blocked while any protected application folder contains data; site security must handle those incidents with evidence preservation. Managed ClamAV isolation skips protected application folders (identity, definitions, verification, results and staged definitions), allowing site incident response to preserve signed evidence.
 
 If a visit expires without any result, an administrator selects its active registration in **USB registrations**, enters a reconciliation reason and chooses **Reconcile expired empty visit**. Dock screens the USB and checks the exact original manifest and signature, an empty results folder and absence of recorded receipts. The reservation is closed with an audited reason. Existing evidence must follow the normal return route.
 
-For a reconciled visit, select **Prepare returned USB**. Dock screens again, verifies archived evidence and exact metadata, records a cleanup intent, and retires only the verified copies by handle. A failed or interrupted cleanup can be resumed; extra or changed files block cleanup. Checkout can then issue a fresh signed visit.
+For a reconciled visit, select **Prepare returned USB**. Dock screens again, verifies archived evidence and exact metadata, records a cleanup intent, and retires only the verified copies by handle. An interrupted cleanup can resume. Extra or changed files block cleanup. Reuse requires a current registration certificate and signed package. **Update USB** verifies the staged files. It does not renew an expired certificate or package. The pilot has no in-place certificate replacement flow. Preserve existing records and refer expired media to the administrator.
 
 ### Field authorization and personal visits
 

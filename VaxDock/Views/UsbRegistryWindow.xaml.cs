@@ -59,7 +59,10 @@ public partial class UsbRegistryWindow : Window
         finally { IsEnabled = true; }
     }
 
-    private void RegistrationChanged(object sender, SelectionChangedEventArgs e)
+    private void RegistrationChanged(object sender, SelectionChangedEventArgs e) =>
+        RefreshVisitHistory();
+
+    private void RefreshVisitHistory()
     {
         Visits.ItemsSource = null;
         if (Registrations.SelectedItem is not UsbRegistration registration)
@@ -174,7 +177,7 @@ public partial class UsbRegistryWindow : Window
                 "Confirm expired visit reconciliation", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK)
                 return;
             IsEnabled = false;
-            StatusText.Text = $"Screening with {App.UsbGate.ScannerNames}�";
+            StatusText.Text = $"Screening with {App.UsbGate.ScannerNames}…";
             string? failure = await App.UsbGate.RunAsync(media, (_, token) => Task.Run(() =>
                 UsbReturnImport.CloseExpiredEmptyVisit(visits, media, visit.Id, reason, token), token),
                 cancellation.Token, () => DockMedia.IsOnlyCandidate(media, DockMedia.FindAll()) &&
@@ -192,6 +195,8 @@ public partial class UsbRegistryWindow : Window
             Closed -= Cancel;
             IsEnabled = true;
             Registrations.ItemsSource = _registry.List();
+            // The same USB can stay selected even though its visit has just closed.
+            RefreshVisitHistory();
         }
     }
 

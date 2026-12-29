@@ -13,6 +13,7 @@ bld/
 [Oo]bj/
 [Ll]og/
 [Ll]ogs/
+TestResults/
 
 # Visual Studio / Rider
 .vs/
@@ -25,6 +26,8 @@ bld/
 
 # VaxDrive specific
 .env
+.env.*
+!.env.example
 *.vax
 artifacts/
 deploy_payload/

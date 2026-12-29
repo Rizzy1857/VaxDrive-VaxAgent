@@ -2,8 +2,9 @@
 
 Portable evidence collection and offline assessment for Windows OT assets.
 
-**Engineering status, 28 December 2026.** A physical USB checkout, local Agent scan, encrypted archive, cleanup and visit closure passed on one Windows lab machine. The preferred field deployment uses a signed local Agent and a data-only USB. Separate OT workstation qualification and independent Windows ejection confirmation remain open. See the [lab verification](docs/FIELD_QUALIFICATION.md) and [deployment guide](docs/SETUP.md#install-the-local-start-scan-shortcut).
+**Engineering status, 29 December 2026.** Two Windows VMs completed two signed scans and reconciled one expired visit on the same virtual USB. Dock rejected a damaged return and verified both intact archives. A separate trial used a physical USB on one PC. See the [lab results and remaining checks](docs/FIELD_QUALIFICATION.md) and [deployment guide](docs/SETUP.md#install-the-local-start-scan-shortcut).
 
+**Wait for Windows to confirm removal.** A scan can succeed while the USB stays mounted. The visit timer controls the Agent. Windows can still read the drive after expiry. Physical locking, automatic ejection and site deployment still need qualification.
 
 ## Product purpose
 
@@ -36,6 +37,6 @@ A valid cryptographic tag proves possession of a key, not that a compromised hos
 
 ## Development
 
-Use a disposable Windows development environment and the project-specific commands in [SETUP](docs/SETUP.md). Service installation is retired. USB preparation is a non-destructive engineering copy and does not confer field approval. No real credentials belong in the repository; `.env` is ignored and no longer tracked in the current index, but repository history still requires review and any used values must be rotated.
+Use a disposable Windows development environment and the project-specific commands in [SETUP](docs/SETUP.md). Service installation is retired. USB preparation creates an engineering copy for lab use. Keep credentials out of Git. The local `.env` is ignored. Earlier commits contain the file, so its owner must review any historical values privately and rotate any live credentials.
 
 Historical release notes remain in [CHANGELOG](docs/CHANGELOG.md); they are not release acceptance evidence.

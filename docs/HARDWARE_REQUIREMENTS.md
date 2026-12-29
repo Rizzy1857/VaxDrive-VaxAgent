@@ -1,6 +1,6 @@
 # Hardware and platform qualification
 
-The [same-host lab drill](FIELD_QUALIFICATION.md) exercised one physical USB; qualification of a second workstation, confirmed safe ejection and site-approved hardware remains open.
+The [Windows lab trials](FIELD_QUALIFICATION.md) used a physical USB on one PC and a virtual USB on two separate VMs. Confirm safe ejection and repeat the full transfer on two approved physical PCs with a standard employee account.
 
 Current source targets `net10.0-windows` for both applications, with WPF in Dock. No XP/net35 build target exists. Windows 7/XP, particular HMI models and hardware token brands are **not qualified by this audit**. Specify and validate exact Windows edition/build, architecture, runtime, privileges and application versions before publishing a support matrix.
 

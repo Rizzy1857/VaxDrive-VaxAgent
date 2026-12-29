@@ -190,10 +190,10 @@ public sealed class ScanRepository
         using SqliteCommand cmd = conn.CreateCommand();
         cmd.CommandText = @"
             SELECT s.ScanId, s.Timestamp,
-                   COUNT(CASE WHEN f.Severity = 'CRITICAL' AND f.ResolvedAt IS NULL AND (f.Suppressed = 0 OR (f.IgnoredUntil IS NOT NULL AND COALESCE(julianday(f.IgnoredUntil), 0) <= julianday('now'))) THEN 1 END) AS CriticalCount,
-                   COUNT(CASE WHEN f.Severity = 'HIGH' AND f.ResolvedAt IS NULL AND (f.Suppressed = 0 OR (f.IgnoredUntil IS NOT NULL AND COALESCE(julianday(f.IgnoredUntil), 0) <= julianday('now'))) THEN 1 END) AS HighCount,
-                   COUNT(CASE WHEN f.Severity = 'MEDIUM' AND f.ResolvedAt IS NULL AND (f.Suppressed = 0 OR (f.IgnoredUntil IS NOT NULL AND COALESCE(julianday(f.IgnoredUntil), 0) <= julianday('now'))) THEN 1 END) AS MediumCount,
-                   COUNT(CASE WHEN f.Severity = 'LOW' AND f.ResolvedAt IS NULL AND (f.Suppressed = 0 OR (f.IgnoredUntil IS NOT NULL AND COALESCE(julianday(f.IgnoredUntil), 0) <= julianday('now'))) THEN 1 END) AS LowCount,
+                   COUNT(CASE WHEN f.Severity COLLATE NOCASE = 'CRITICAL' AND f.ResolvedAt IS NULL AND (f.Suppressed = 0 OR (f.IgnoredUntil IS NOT NULL AND COALESCE(julianday(f.IgnoredUntil), 0) <= julianday('now'))) THEN 1 END) AS CriticalCount,
+                   COUNT(CASE WHEN f.Severity COLLATE NOCASE = 'HIGH' AND f.ResolvedAt IS NULL AND (f.Suppressed = 0 OR (f.IgnoredUntil IS NOT NULL AND COALESCE(julianday(f.IgnoredUntil), 0) <= julianday('now'))) THEN 1 END) AS HighCount,
+                   COUNT(CASE WHEN f.Severity COLLATE NOCASE = 'MEDIUM' AND f.ResolvedAt IS NULL AND (f.Suppressed = 0 OR (f.IgnoredUntil IS NOT NULL AND COALESCE(julianday(f.IgnoredUntil), 0) <= julianday('now'))) THEN 1 END) AS MediumCount,
+                   COUNT(CASE WHEN f.Severity COLLATE NOCASE = 'LOW' AND f.ResolvedAt IS NULL AND (f.Suppressed = 0 OR (f.IgnoredUntil IS NOT NULL AND COALESCE(julianday(f.IgnoredUntil), 0) <= julianday('now'))) THEN 1 END) AS LowCount,
                    COUNT(CASE WHEN f.ResolvedAt IS NOT NULL THEN 1 END) AS ResolvedCount,
                    d.AssetCriticality,
                    s.Completeness,

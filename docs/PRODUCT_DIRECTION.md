@@ -1,6 +1,6 @@
 # Product direction and scope
 
-See [current lab evidence](FIELD_QUALIFICATION.md) for the completed single-machine trial and separate OT deployment gates.
+See [current lab evidence](FIELD_QUALIFICATION.md) for the physical USB trial, the two-VM workflow and the remaining OT deployment gates.
 
 Decision proposal, 2026-09-29. Implement through the gates in [ROADMAP](ROADMAP.md); this is not current functionality.
 
