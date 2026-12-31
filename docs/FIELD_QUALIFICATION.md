@@ -4,11 +4,18 @@
 
 ### Physical drive
 
-A Windows 11 VM received a single-partition SanDisk Cruzer Blade via USB passthrough. The drive contained an older expired visit. A test harness running as Windows SYSTEM used the shared Windows removal code to open the drive for identification and to request ejection. It did not provision the drive, issue a visit, run an assessment or remove evidence.
+A Windows 11 Home VM received a single-partition exFAT SanDisk Cruzer Blade via USB passthrough. The drive contained an older expired visit. The test harness used the application's removal code to identify the drive and request ejection. It did not provision the drive, issue a visit, run an assessment or remove evidence.
 
 With a read handle open on the existing manifest, Windows refused removal (code 23, veto 6). The volume stayed accessible. After the handle closed, retry succeeded. Windows reported the device held for ejection, released the drive letter and no longer listed the USB disk. All eight application files matched their original SHA-256 hashes when checked again on the host. The host then safely ejected the drive.
 
-This test used the same Windows device lookup, removal and confirmation implementation as the final build. Its retry pauses were shorter. The final one- and two-second delays were exercised in the VM workflow below.
+After an initial development trial with shorter pauses, the lab rebuilt the harness with the three removal source files from `3a01bda`. The Windows and Git file hashes matched. Four further trials covered both a standard employee account and Windows SYSTEM. Windows reported the standard account in the Users group at medium integrity, without Administrators membership.
+
+| Windows account | No open file | Manifest held open for reading | After closing the file |
+|---|---|---|---|
+| Standard user | Confirmed on the first request | Three refusals over 3.080 seconds | Retry confirmed removal |
+| SYSTEM | Confirmed on the first request | Three refusals over 3.101 seconds | Retry confirmed removal |
+
+The test used a noninteractive process on the physical drive. The interactive completion screens below used virtual media. The operator must check each new connection separately. The host mounted the physical drive again during the lab session. All eight original application files still matched their hashes at the end of the trials, before the host's final safe ejection.
 
 ### Two-machine workflow
 
