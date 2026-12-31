@@ -1,6 +1,6 @@
 # VaxDrive delivery plan
 
-**29 December 2026 update.** Two Windows VMs completed two signed scans and reconciled one expired visit. Dock rejected a damaged result and accepted the intact retry. The two successful imports produced two local audit events. See the [lab results](FIELD_QUALIFICATION.md) and [USB security roadmap](ROADMAP.md#usb-security-priorities-from-the-december-meeting). Physical locking, Windows-confirmed ejection, fresh return authentication and cloud delivery remain open.
+**31 December 2026 update.** The employee sees the scan outcome until dismissal. Dock and Agent now distinguish committed work from Windows removal confirmation. Windows VMs exercised normal and busy removal at checkout, after scanning and at final closure. A separate physical USB test confirmed refusal while busy and safe removal after release. See the [lab results](FIELD_QUALIFICATION.md) and [USB security roadmap](ROADMAP.md#usb-security-priorities-from-the-december-meeting). Two-PC physical qualification, physical locking, fresh return authentication and cloud delivery remain open.
 
 The original plan dates from 14 December 2026. The earlier Mac test results below describe commit `e1ae842`.
 
@@ -10,15 +10,16 @@ This plan covers the feature inventory discussed on 14 December. The [engineerin
 
 ## Current delivery status
 
-| Workflow | Behavior as of 29 December 2026 |
+| Workflow | Behavior as of 31 December 2026 |
 |---|---|
 | Dock access | Release requires configured Windows role policy. The operator confirms the account before the database opens. Dock records managed sign-ins and session closures locally. |
 | Vulnerability rules | Dock supports NVD candidate review, product filtering and suggestions. An authorized publisher reviews applicability and vendor references, signs the selected rules, and can export an encrypted USB definition package. |
 | USB preparation | Dock can provision the registration certificate and verify the encrypted definition inventory. Update USB explicitly reports whether it only screened the drive or also verified the package. A successful check on a drive with no open visit leaves it unissued. |
 | Evidence return | For a reserved visit, Dock verifies signed receipts against returned results, stores the encrypted archive, records cleanup and reconciles closure. The audit outbox stores events locally. |
-| Field qualification | A physical drive completed one visit on a single PC. Separate Windows VMs completed two scans and closed one expired visit on a virtual drive. Physical cross-machine deployment, reliable ejection and site acceptance remain open. |
+| Scan completion | Start Scan reports the check count, evidence verification and removal outcome. Busy media offer an ejection-only retry. A saved scan with unconfirmed removal returns exit code 3. |
+| Field qualification | A physical drive completed a visit on one PC. Separate Windows VMs exercised the shortcut, a standard account, expiry, damaged evidence, repeated signed returns and busy removal. The end-to-end trial on two physical PCs remains open. |
 
-The updated Windows Release suite passed 60 Agent and 126 Dock tests. See [verification details](FIELD_QUALIFICATION.md#windows-release-verification).
+The Windows Release suite passed 78 Agent and 160 Dock tests. See the [31 December verification](FIELD_QUALIFICATION.md#31-december-2026-usb-removal-and-scan-completion).
 
 ### Earlier Mac baseline
 
@@ -163,20 +164,22 @@ Dock records the reserving session, signed validity window, issuer public key fi
 - [ ] Keep NVD downloads in candidate storage. Add review of vendor, product, versions, affected ranges, sources and exclusions. Require authorized publication of a signed, versioned snapshot. Persist the highest accepted sequence across restart. Reject expired, incomplete, downgraded or unknown-publisher packages.
 - [ ] Stage encrypted definitions and signed release content in a new versioned location. Verify every staged file and reject unexpected content. Preserve the last verified version on interruption without restoring obsolete clearance.
 - [ ] Sign the visit with opaque user reference, media ID, allowed workstation, expiry, sequence, definition digest and release manifest digest. Record the reservation before writing and verify the published issue from the media. Never write employee credentials.
-- [ ] Flush and close handles, request Windows eject, and show **Safe to remove** only after confirmation. Log issue, eject and observed removal separately. A busy drive retains its reservation and offers retry. An unexpected removal after signing leaves a potentially live authorization requiring reconciliation.
+- [x] Request normal Windows ejection after code acknowledgement or final closure. Show **Safe to remove** only after Windows confirms removal. Record the outcome locally and retry busy removal without repeating checkout or closure.
+- [ ] Correlate observed physical removal with issuance and ejection in the audit trail. Reconcile unexpected removal after signing as a potentially live authorization. The current per-user diagnostic log is separate from the audit outbox.
 
-**Exit evidence:** one clean checkout, one return without checkout, rejected stale definitions, failed copy, busy eject, interrupted signing and removal after signing. Verify no second active issue or false safe-removal message. Use simulated eject until M9.
+**Exit evidence** includes one clean checkout, one return without checkout, rejected stale definitions, failed copy, busy eject, interrupted signing and removal after signing. Verify no second active issue or false safe-removal message. Repeat Windows VM tests with approved site hardware in M9.
 
 ### M6 — Trusted start and assessment receipts
 
-The [Windows trials](FIELD_QUALIFICATION.md) covered a physical USB on one PC and a virtual USB across two Windows VMs. The installer rejected an unsigned Agent and a mismatched digest. Start Scan accepted the assigned workstation and rejected a different workstation ID. Site signing, standard employee privileges, physical removal confirmation and plant endpoint acceptance remain open.
+The [Windows trials](FIELD_QUALIFICATION.md) covered a physical USB on one PC and a virtual USB across two Windows VMs. The installer rejected an unsigned Agent and a mismatched digest. Start Scan accepted the assigned workstation and rejected a different workstation ID. A standard Windows user completed a signed assessment in the lab. Repeat the full workflow with site signing and employee permissions on plant-approved hardware.
 
 **Owner** Agent engineering and plant IT · **Packages** 2–3 · **Needs** M5
 
 - [ ] Qualify the local Start Scan shortcut using the site-signed Agent and the [operator checklist](FieldOpsGuide.md). Verify independently provisioned trust, enrolled workstation, visit, media, revocation freshness, sequence, release and staged definitions before enabling deliberate start.
 - [ ] For the portable option, use trusted local staging and verify the exact copy executed. Reject unexpected files, links, changed media and missing assets. Apply site-approved scanner policy. Never rely on a USB-resident shortcut for the trust decision.
 - [ ] Retain local firmware, OS, software, service, task, port, USB history, process and CVE checks. Preserve per-module failures and the overall deadline. Keep diagnostic inventory-only mode visibly incomplete and separate from an authorized assessment. No automatic remediation or network discovery.
-- [ ] Write VAX2 results and signed receipts atomically with scan ID, visit, workstation, issue digest, sequence, previous receipt digest and result digest. Confirm read-back, record partial outcomes and request safe ejection. Reconcile orphaned results or receipts after interruption.
+- [x] After verified publication, close the collection handles and request safe ejection. Keep the scan outcome visible and let the employee retry a busy ejection without collecting again.
+- [ ] Qualify interrupted VAX2 result and signed receipt publication. Verify scan ID, visit, workstation, issue digest, sequence, previous receipt digest and result digest. Confirm read-back, record partial outcomes and reconcile orphaned results or receipts after interruption.
 
 **Exit evidence:** complete M0's simulated visit through M4 return using real test signatures. Repeat with wrong workstation, changed package, replay, interrupted result write, timed-out module and missing receipt. Document that a valid signature cannot establish the truth of a compromised host's observations.
 

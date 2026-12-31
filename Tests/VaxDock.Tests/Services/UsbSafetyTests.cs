@@ -45,14 +45,14 @@ public sealed class UsbSafetyTests
     {
         var layout = new byte[48 + 4 * 144];
         BitConverter.TryWriteBytes(layout.AsSpan(4), 4);
-        Assert.False(UsbEjection.IsSinglePartition(layout, 1));
+        Assert.False(WindowsUsbRemoval.IsSinglePartition(layout, 1));
         BitConverter.TryWriteBytes(layout.AsSpan(48 + 16), 4096L);
         BitConverter.TryWriteBytes(layout.AsSpan(48 + 24), 1);
-        Assert.True(UsbEjection.IsSinglePartition(layout, 1));
-        Assert.False(UsbEjection.IsSinglePartition(layout, 2));
-        Assert.False(UsbEjection.IsSinglePartition(layout.AsSpan(0, 100), 1));
+        Assert.True(WindowsUsbRemoval.IsSinglePartition(layout, 1));
+        Assert.False(WindowsUsbRemoval.IsSinglePartition(layout, 2));
+        Assert.False(WindowsUsbRemoval.IsSinglePartition(layout.AsSpan(0, 100), 1));
         BitConverter.TryWriteBytes(layout.AsSpan(48 + 144 + 16), 4096L);
-        Assert.False(UsbEjection.IsSinglePartition(layout, 1));
+        Assert.False(WindowsUsbRemoval.IsSinglePartition(layout, 1));
     }
 
     [Fact]
@@ -66,29 +66,5 @@ public sealed class UsbSafetyTests
         await Assert.ThrowsAsync<IOException>(() => gate.RunAsync(new("E:\\", "test"),
             (_, _) => throw new InvalidOperationException(), CancellationToken.None,
             recordIsolation: (_, _, _) => throw new InvalidOperationException()));
-    }
-
-    [Theory]
-    [InlineData(0, false, true, true, 1)]
-    [InlineData(2, false, true, true, 3)]
-    [InlineData(3, false, false, false, 3)]
-    [InlineData(1, true, false, false, 1)]
-    [InlineData(0, false, false, false, 1)]
-    public void EjectionNeedsOriginalVolumeAndConfirmedRemoval(int busy, bool swap, bool gone, bool success, int attempts)
-    {
-        int calls = 0;
-        string? current = "fake-volume";
-        Assert.Equal(success, UsbEjection.TryRequest(current, () => current, volume =>
-        {
-            Assert.Equal("fake-volume", volume);
-            if (++calls <= busy)
-            {
-                if (swap) current = "replacement";
-                return false;
-            }
-            if (gone) current = null;
-            return true;
-        }, () => { }));
-        Assert.Equal(attempts, calls);
     }
 }

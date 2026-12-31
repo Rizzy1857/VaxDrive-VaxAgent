@@ -33,12 +33,14 @@ public sealed class DriveDetectorTests
         DockMedia? connected = null;
         var imports = new List<DockMedia>();
         var messages = new List<string>();
+        int pilotArrivals = 0;
         using var detector = new DriveDetector(() => connected, (media, _) =>
         {
             imports.Add(media);
             return Task.CompletedTask;
         }, pilotEnabled);
         detector.UsbStatusChanged += messages.Add;
+        detector.PilotMediaDetected += () => pilotArrivals++;
 
         await detector.PollOnceAsync(CancellationToken.None);
         connected = volume;
@@ -51,8 +53,27 @@ public sealed class DriveDetectorTests
 
         Assert.Equal(expectedImports, imports.Count);
         Assert.Contains("No VAXDRIVE USB connected.", messages);
-        if (pilotEnabled)
-            Assert.Equal(2, messages.Count(message => message.Contains("Open Update USB")));
+        Assert.Equal(pilotEnabled ? 2 : 0, pilotArrivals);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task NewConnectionInvalidatesPreviousConfirmationEvenBetweenPolls(bool confirmed, bool sameVolume)
+    {
+        var connected = new DockMedia(@"E:\", @"\\?\Volume{first}\");
+        using var detector = new DriveDetector(() => connected, (_, _) => throw new InvalidOperationException(),
+            usbPilotEnabled: true);
+        int arrivals = 0;
+        detector.PilotMediaDetected += () => arrivals++;
+        await detector.PollOnceAsync(CancellationToken.None);
+        if (confirmed) detector.RemovalConfirmed();
+        if (!sameVolume) connected = connected with { VolumePath = @"\\?\Volume{second}\" };
+        await detector.PollOnceAsync(CancellationToken.None);
+        await detector.PollOnceAsync(CancellationToken.None);
+        Assert.Equal(confirmed || !sameVolume ? 2 : 1, arrivals);
     }
 
     [Fact]

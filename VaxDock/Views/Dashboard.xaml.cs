@@ -13,6 +13,8 @@ namespace VaxDrive.VaxDock.Views;
 public partial class Dashboard : Window
 {
     private CancellationTokenSource? _usbReturnCancellation;
+    private UsbRemovalWindow? _confirmedRemoval;
+    private string UpdateAction => EmployeeUpdate.Visibility == Visibility.Visible ? "Update or return USB" : "Update USB";
     private bool _closed;
     private bool _isCadenceAlertDismissed = false;
 
@@ -40,12 +42,14 @@ public partial class Dashboard : Window
         Loaded += Dashboard_Loaded;
         App.Detector.OnIngestCompleted += OnIngestCompleted;
         App.Detector.UsbStatusChanged += OnUsbStatusChanged;
+        App.Detector.PilotMediaDetected += OnPilotMediaDetected;
         Closed += (_, _) =>
         {
             _closed = true;
             _usbReturnCancellation?.Cancel();
             App.Detector.OnIngestCompleted -= OnIngestCompleted;
             App.Detector.UsbStatusChanged -= OnUsbStatusChanged;
+            App.Detector.PilotMediaDetected -= OnPilotMediaDetected;
         };
     }
 
@@ -86,7 +90,22 @@ public partial class Dashboard : Window
     }
 
     private void OnUsbStatusChanged(string status) =>
-        _ = Dispatcher.InvokeAsync(() => UsbStatusText.Text = status);
+        _ = Dispatcher.InvokeAsync(() =>
+        {
+            // A removal notification may arrive while the operator is reading
+            // the result. Preserve the issued/closed visit status in that case.
+            if (!_closed && _usbReturnCancellation is null) UsbStatusText.Text = status;
+        });
+
+    private void OnPilotMediaDetected() =>
+        _ = Dispatcher.InvokeAsync(() =>
+        {
+            if (_closed || (_usbReturnCancellation is not null && _confirmedRemoval is null)) return;
+            // A previous connection's confirmation can never authorize unplugging this one.
+            _confirmedRemoval?.Close();
+            UsbScanDetails.Text = string.Empty;
+            UsbStatusText.Text = $"VAXDRIVE USB detected. Keep it connected. Select {UpdateAction} to run checks.";
+        });
 
     private void OnIngestCompleted()
     {
@@ -350,7 +369,7 @@ public partial class Dashboard : Window
 
         using var cancellation = new CancellationTokenSource();
         _usbReturnCancellation = cancellation;
-        ActionCards.IsEnabled = UsbCheckoutButton.IsEnabled = false;
+        ActionCards.IsEnabled = UsbCheckoutButton.IsEnabled = EmployeeUpdate.IsEnabled = UsbRegistryButton.IsEnabled = false;
         bool attemptedReturn = false;
         try
         {
@@ -362,7 +381,7 @@ public partial class Dashboard : Window
             {
                 UsbStatusText.Text = candidates.Length == 0
                     ? "Connect one VAXDRIVE USB for the pilot check."
-                    : "Disconnect the other VAXDRIVE USB before running pilot checks.";
+                    : "Use Windows Safely Remove Hardware for the other VAXDRIVE and wait for confirmation before unplugging it.";
                 return;
             }
 
@@ -480,8 +499,8 @@ public partial class Dashboard : Window
                 accessCode = null;
                 UsbStatusText.Text = saved
                     ? $"Visit {issued.VisitId:N} issued to workstation {issued.WorkstationId:D}. Expires {issued.ExpiresAt:u}."
-                    : "Visit issued. Ejection was not requested because the code dialog was dismissed.";
-                if (saved) await EjectAsync(media);
+                    : "Visit issued. The code dialog was dismissed. No ejection requested. Keep the drive at Dock for review.";
+                if (saved) await EjectAsync(media, UsbOperation.Checkout);
                 return;
             }
             cancellation.Token.ThrowIfCancellationRequested();
@@ -494,16 +513,28 @@ public partial class Dashboard : Window
                 return;
             }
             if (failure is not null)
+            {
                 UsbScanDetails.Text = failure;
-            UsbStatusText.Text = failure is null
-                ? confirmedVisit is null
-                    ? $"{App.UsbGate.ScannerNames} reported no detections. Screening only. No visit issued."
-                    : closure is not null
-                    ? $"Visit {closure.VisitId:N} closed. The cleared reservation is available for a future issue."
-                    : $"{App.UsbGate.ScannerNames} reported no detections. Archived {archived} new result file(s) and recorded retirement for {retired}."
-                : "USB blocked. Review the scanner details above.";
-            if (failure is null && closure is not null && confirmedVisit is not null)
-                await EjectAsync(media);
+                UsbStatusText.Text = "USB blocked. Review the scanner details above.";
+            }
+            else if (confirmedVisit is null)
+            {
+                UsbStatusText.Text = $"{App.UsbGate.ScannerNames} reported no detections. Screening only. No visit issued.";
+            }
+            else if (closure is not null)
+            {
+                UsbStatusText.Text = $"Visit {closure.VisitId:N} closed. The cleared reservation is available for a future issue.";
+                await EjectAsync(media, UsbOperation.Closure);
+            }
+            else
+            {
+                UsbStatusText.Text = (archived, retired) switch
+                {
+                    (> 0, _) => $"Archived {archived} new result(s). Keep the USB connected. Select {UpdateAction} again to review removal of the archived USB copies.",
+                    (_, > 0) => $"Removed {retired} archived USB result(s). Keep the USB connected. Select {UpdateAction} again to review visit closure.",
+                    _ => "No new results were archived. Check the visit history before continuing."
+                };
+            }
         }
         catch (VaxDrive.Shared.Definitions.DefinitionPackValidationException ex)
         {
@@ -526,23 +557,51 @@ public partial class Dashboard : Window
                 UsbScanProgress.Visibility = Visibility.Collapsed;
                 CancelUsbReturnButton.Visibility = Visibility.Collapsed;
                 CancelUsbReturnButton.IsEnabled = true;
-                ActionCards.IsEnabled = UsbCheckoutButton.IsEnabled = true;
+                ActionCards.IsEnabled = UsbCheckoutButton.IsEnabled = EmployeeUpdate.IsEnabled = UsbRegistryButton.IsEnabled = true;
                 if (attemptedReturn)
                     RefreshData();
             }
         }
     }
 
-    private async Task EjectAsync(DockMedia media)
+    private async Task EjectAsync(DockMedia media, UsbOperation operation)
     {
         if (_closed) return;
         CancelUsbReturnButton.Visibility = Visibility.Collapsed;
-        UsbScanDetails.Text = "Requesting safe removal. Keep the USB connected…";
-        string result = await Task.Run(() => UsbEjection.Request(media.Root, media.VolumePath));
-        if (_closed) return;
-        UsbScanDetails.Text = result;
-        MessageBox.Show(this, result, "USB removal", MessageBoxButton.OK,
-            result == UsbEjection.Success ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        var eject = new UsbEjection(media.Root, media.VolumePath);
+        var session = App.Session;
+        UsbRemovalResult Request()
+        {
+            // The code or retry dialog may have stayed open across a policy
+            // change. A denied removal does not undo the committed visit.
+            try { session.ConfirmMediaAccess(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            {
+                return new(UsbRemovalStatus.Denied, "Dock permissions", ex.HResult);
+            }
+            return eject.Request();
+        }
+        while (!_closed)
+        {
+            UsbScanProgress.Visibility = Visibility.Visible;
+            UsbScanDetails.Text = "Requesting safe removal. Keep the USB connected…";
+            var result = await Task.Run(() => UsbRemovalLog.Record(operation, Request()));
+            if (_closed) return;
+            UsbScanProgress.Visibility = Visibility.Collapsed;
+            var dialog = new UsbRemovalWindow(operation, result) { Owner = this };
+            if (result.Confirmed)
+            {
+                // Keep permission to unplug in the live confirmation only.
+                UsbScanDetails.Text = string.Empty;
+                App.Detector.RemovalConfirmed();
+                _confirmedRemoval = dialog;
+                try { dialog.ShowDialog(); }
+                finally { _confirmedRemoval = null; }
+                return;
+            }
+            UsbScanDetails.Text = result.Message + Environment.NewLine + result.Diagnostic;
+            if (dialog.ShowDialog() != true || !result.CanRetry) return;
+        }
     }
 
     private void CancelUsbReturn_Click(object sender, RoutedEventArgs e)

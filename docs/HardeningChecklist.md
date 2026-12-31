@@ -1,6 +1,6 @@
 # Release hardening and validation gates
 
-See [28 and 29 December lab evidence](FIELD_QUALIFICATION.md) for the physical and virtual USB trials, including unconfirmed ejection and the remaining release gates.
+See the [December Windows trials](FIELD_QUALIFICATION.md) for the initial ejection failures, the subsequent removable-drive tests and the remaining release gates.
 
 2026-09-29. **All gates are unverified/open.** Checkboxes are not evidence by themselves. For each gate record commit, exact artifact hash, environment, command/test, result, reviewer and residual risk. Map failures to [SECURITY_AUDIT](SECURITY_AUDIT.md). A waiver cannot convert an unimplemented security boundary into a supported feature.
 
@@ -16,6 +16,8 @@ See [28 and 29 December lab evidence](FIELD_QUALIFICATION.md) for the physical a
 - [ ] Baseline packet capture shows no agent-originated traffic, including DNS/syslog; no driver/service install or intentional host configuration write occurs.
 - [ ] Operator invocation, privilege requirements and all intentional/OS-generated artifacts are documented on each qualified platform.
 - [ ] Global deadline and cancellation tests prove no late result mutation or surviving child process; disk-full, read-only media and surprise removal return explicit failure/partial states.
+- [ ] Qualify checkout, scan and closure on the approved Windows and USB models. Repeat with an open file and a standard employee account. Check that an ejection retry leaves the saved bytes unchanged, that a replacement device is never ejected and that Windows confirms removal before the operator sees permission to unplug.
+- [ ] Leave the Dock confirmation open, then reconnect the drive after a confirmed ejection. Repeat with a replacement drive. Verify that the previous confirmation disappears and the current role sees the correct next action.
 - [ ] Trusted executable resolution rejects current-directory/PATH lookalikes. Root containment rejects sibling-prefix, traversal, rooted, UNC and reparse cases before any write.
 - [ ] Experimental network profiles, if present, require explicit targets and separately approved lab traffic/impact evidence.
 

@@ -121,9 +121,28 @@ Automatic isolation covers nonempty files up to 16 MiB and archives their primar
 
 For the optional live ClamAV test set `VAX_TEST_USB_ROOT` to a writable test drive root and `VAX_TEST_CLAMSCAN` to the absolute scanner executable path before running the Dock tests. The fixture creates a random file and a control file in a new folder, uses a temporary private test signature, verifies detection and removal, rescans and removes the fixture. It uses a digest in place of the Windows vault. The separate Windows test exercises DPAPI recovery and removal by handle with a simulated detection. An interrupted request or missing outcome means containment is unconfirmed.
 
-Dock requests Windows removal after you acknowledge saving the code and after final visit closure. Dismissing the code dialog skips removal and leaves the visit issued. The field Agent requests removal after saving the encrypted result and signed receipt. Automatic removal requires a removable drive with one identifiable partition and permission to inspect the disk and lock the volume. Dock and Agent make up to three attempts.
+### USB removal and the completion screen
+
+Dock requests removal after code acknowledgement and final visit closure. Dismissing the code dialog leaves the visit issued and skips ejection. The Agent requests removal after writing and reading back the encrypted result and both receipt files. It closes its visit handles before requesting ejection.
+
+VaxDrive matches the original Windows volume to a disk with one partition and one dedicated removable USB parent. It releases its probe handles, rechecks the mapping and asks Windows Plug and Play for safe removal. Confirmation requires an accepted request, an unused drive letter and a USB device that Windows reports as gone or held for ejection. Other outcomes stay unconfirmed. The app never forces a dismount, closes another program or ejects a hub.
+
+Dock shows permission to unplug only in the confirmation dialog. Each confirmed ejection resets the detector's remembered connection. When Dock detects a returning or replacement VAXDRIVE, it dismisses any open success dialog and shows the next action for the current role. An earlier confirmation never applies after reconnection.
+
+For a busy drive the application makes up to three attempts, waiting one second and then two seconds between attempts. Close open files, then select **Retry** in the Agent or **Retry ejection** in Dock. Each retry checks the original device again. An accepted request with delayed confirmation, denied access, a changed device or a shared disk requires manual review. See the [operator instructions](FieldOpsGuide.md#start-scan-on-an-enrolled-workstation).
 
 **A successful scan can leave the drive mounted.** If the console closes or removal is unconfirmed, keep the drive connected, close open files and use Windows **Safely Remove Hardware**. Wait for confirmation. Do not repeat checkout or collection just to retry ejection.
+
+An interactive `--start-scan` shows the current step and finishes with a Windows dialog. Read the heading and the removal instructions. **Scan saved. Ejection unconfirmed** means the files were verified but the drive still needs attention. If the dialog is unavailable, the console waits for acknowledgement. Other scan commands and redirected streams do not wait for a dialog. A private access code still requires an interactive console.
+
+| Agent exit code | Meaning |
+|---|---|
+| 0 | Command succeeded. For a signed visit, the result was saved and removal confirmed. Help, version and legacy scans make no removal claim. |
+| 1 | Collection failed or was canceled. Check existing files before deciding how to recover. |
+| 2 | Invalid command or arguments. |
+| 3 | The signed result was saved but ejection remains unconfirmed. Do not automatically rerun the scan. |
+
+Each application records the UTC time, operation, outcome, step and numeric error or veto in `%LOCALAPPDATA%\VaxDrive\usb-removal.log` when local storage permits. It includes the attempt count after automatic retries. This per-user diagnostic log starts over at 256 KiB. It excludes account names, access codes, USB identifiers, process names and file paths. A failed log write leaves the Windows result unchanged. The log is separate from the evidence archive and audit outbox.
 
 Before deployment, run both test projects on Windows. On disposable media, compare disabled and enabled policy using an approved harmless antivirus test file. Check that no visit is issued, the hold survives restart, the recorded outcome agrees with endpoint history and only an administrator can release after a clean rescan. Repeat with a busy drive, a second partition, a standard user, interrupted removal and a changed drive letter. Verify the archived result after reconnecting and confirm intermediate return steps never eject.
 

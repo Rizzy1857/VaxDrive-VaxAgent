@@ -2,7 +2,7 @@
 
 The managed field deployment uses a signed local Agent with a data-only USB. The [workstation setup](SETUP.md#install-the-local-start-scan-shortcut) documents the local entry point, and the [lab evidence](FIELD_QUALIFICATION.md) records its qualification status.
 
-Updated 2026-12-29. Findings refer to [SECURITY_AUDIT](SECURITY_AUDIT.md). Target components below remain design requirements unless the current-status text says otherwise.
+Updated 2026-12-31. Findings refer to [SECURITY_AUDIT](SECURITY_AUDIT.md). Target components below remain design requirements unless the current-status text says otherwise.
 
 ## Current compiled paths
 
@@ -10,7 +10,8 @@ Updated 2026-12-29. Findings refer to [SECURITY_AUDIT](SECURITY_AUDIT.md). Targe
 Start menu shortcut -> installed VaxAgent.exe --start-scan
   -> one removable VAXDRIVE, signed visit, workstation, employee, code and time checks
   -> antivirus screening and signed definition verification
-  -> local assessment, VAX2 result and signed receipt, read-back, eject request
+  -> local assessment, VAX2 result and signed receipt, read-back
+  -> close handles, request Windows removal, show scan and removal outcomes
 
 Other AgentCli commands outside a managed visit
   --help/--version -> output only, with no scanner bootstrap
@@ -40,6 +41,14 @@ The portable collector project now excludes network discovery, daemon/bootstrap,
 Legacy `--scan` outside a visit uses VAX1. Standalone VAX2 authenticates the envelope header and wrapped key and imports as `vax2-recipient-only`. After Dock verifies a signed visit receipt against the archived bytes, the scan has `vax2-signed-workstation` provenance. Windows machine policy pins recipient certificates and configures definition publisher keys and the minimum accepted definition sequence. See [setup](SETUP.md#vax2-recipient-certificate-enrollment).
 
 In the USB pilot, Update USB screens the selected media. For a drive without an open visit it can verify the registration certificate and signed inventory of encrypted definitions. For a reserved visit it verifies receipts, archives evidence and reconciles cleanup. Release access requires managed Windows policy. See the [current delivery status](DELIVERY_PLAN.md#current-delivery-status) and [USB setup](SETUP.md#pilot-usb-registration-certificates).
+
+### Windows removal
+
+Dock and Agent share one removal implementation. Checkout starts it after code acknowledgement. The field scan starts it after reading back all three result files. Return starts it after final closure. An intermediate archive or retirement leaves the drive connected.
+
+The application matches the volume GUID to a disk interface, verifies a single partition and selects its dedicated removable USB parent. It releases its own handles before the [Windows eject request](https://learn.microsoft.com/en-us/windows/win32/api/cfgmgr32/nf-cfgmgr32-cm_request_device_ejectw). A busy refusal permits a bounded retry against the same device. After Windows accepts a request the application only checks for confirmation. The letter must be unused and the original device node gone or [held for ejection](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/cm-prob-held-for-eject).
+
+The [removal log and Agent exit codes](SETUP.md#usb-removal-and-the-completion-screen) distinguish saved evidence from removal confirmation. Retrying removal never reissues a visit, repeats collection or rewrites evidence. Physical unplugging and the identity of the person holding the USB remain outside this check.
 
 ## Target architecture
 

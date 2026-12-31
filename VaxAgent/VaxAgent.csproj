@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
     <TargetFramework>net10.0-windows</TargetFramework>
     <StartupObject>VaxDrive.VaxAgent.Cli.AgentCli</StartupObject>
     <ImplicitUsings>enable</ImplicitUsings>

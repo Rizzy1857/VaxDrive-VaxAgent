@@ -6,6 +6,14 @@ Reframed scope around retained evidence and remediation verification; documented
 
 # Changelog
 
+## 31 December 2026 — USB removal and scan completion
+
+- Dock and Agent request normal Windows Plug and Play ejection of the selected removable device. The application checks the volume, disk, partition and USB parent and waits for Windows confirmation. Busy devices can be retried without repeating a signed action.
+- Start Scan shows progress and keeps the final result visible until acknowledged. It distinguishes completed checks, incomplete checks and stopped scans. Exit code 3 means evidence was saved while ejection remains unconfirmed.
+- Dock keeps visit status separate from ejection status. After archiving or retiring a result, the dashboard tells the operator to keep the drive connected for the next confirmation.
+- Fixed a stale safe-removal message when a USB returned to the same Dock session. A new detection invalidates the previous confirmation, including when the drive reuses its letter.
+- Added bounded local removal diagnostics, regression tests and [Windows verification notes](FIELD_QUALIFICATION.md). See [operator instructions](FieldOpsGuide.md) for the busy-drive procedure.
+
 ## 29 December 2026 — Dock findings and visit history
 
 - Fixed device counts, severity filters and scan-history risk scores for mixed-case severities such as `High`. Existing rows are counted correctly without changing the stored evidence. Added five regression cases.

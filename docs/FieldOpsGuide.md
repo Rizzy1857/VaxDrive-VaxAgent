@@ -7,13 +7,27 @@
 1. Enroll the removable drive in Dock. Prepare the required directory layout and encrypted definitions, then provision the selected registration certificate as described in [setup](SETUP.md#pilot-usb-registration-certificates).
 2. Select **Update USB**. For media without an open visit, choose **Yes** to screen and verify or **No** for screening only. Read the result before removing the drive. Verification alone does not issue a visit or confirm Windows ejection.
 3. Choose **Check out USB**. Confirm the workstation and time limit. Save the code privately, check its UTC expiry, then select **I saved the code — eject USB**. Dismissing the dialog leaves the visit issued and skips the eject request. If you lose the code or publication fails, keep the drive at Dock for reconciliation.
-4. Wait for removal confirmation. If the app warns that removal is unconfirmed or the console disappears, keep the USB connected. Close open files, use Windows **Safely Remove Hardware** and wait for Windows confirmation. Follow this rule after checkout, scanning and final closure. Do not repeat a scan to retry ejection.
+4. Wait for **Windows confirmed ejection**. Follow this rule after checkout, scanning and final closure. If the drive is busy, close its files and choose **Retry ejection** in Dock or **Retry** in the Agent. This repeats only the removal request. If the warning remains or the window closes unexpectedly, keep the drive connected and use Windows **Safely Remove Hardware**. Wait for Windows confirmation before unplugging.
+
+An ejection message applies to one connection. Close the final screen before inserting another USB. A reconnected drive needs a new confirmation before unplugging. Ejecting the drive does not extend the checkout time. If the visit expires while saving the code or waiting for removal, return the drive to Dock for reconciliation.
 
 Keep any drive with a detection at Dock for administrator review even after a clean follow-up scan. When enabled, ClamAV isolation can archive a detected file on Dock and remove it from the USB.
 
 ### Start Scan on an enrolled workstation
 
 Open **VaxDrive Start Scan** from the workstation Start menu with exactly one checked-out VAXDRIVE attached. Enter the code at the private prompt. Spaces, hyphens and case are ignored. Three incorrect entries lock that visit on the current Windows profile, including after a restart of the Agent. Return locked or expired media to Dock. The visit timer limits Agent use. It cannot lock files in Explorer.
+
+Keep the drive connected while the Agent screens it, checks the definitions, runs workstation checks and verifies the files it saved. The final screen stays open until you close it. Read the scan result and the removal message separately.
+
+| Message | What to do |
+|---|---|
+| Scan complete | The result and receipt were saved. Wait for removal confirmation and return the drive to Dock. The check count shows how much ran. It cannot certify that the workstation is clean. |
+| Scan saved with incomplete checks | Return the saved result after safe removal. Tell the analyst that some checks did not complete. |
+| Scan saved. Ejection unconfirmed | Keep the drive connected. If **Retry** is offered, close any open files and retry ejection. Follow the Windows removal steps above. Report any incomplete checks. |
+| Scan stopped | Read which step failed and preserve any files. If screening failed, leave the drive's files closed and contact site security. Use Windows to request safe removal. |
+| USB missing or changed | Check which drive is connected. Never assume a replacement drive was ejected. |
+
+If Windows cannot confirm removal, leave the USB connected and contact site IT. Do not start a second scan, issue a second visit or delete files to resolve an ejection warning.
 
 ### Return a scanned USB
 

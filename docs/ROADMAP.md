@@ -1,6 +1,6 @@
 # Implementation handoff and remediation roadmap
 
-Updated 2026-12-29. Start with the [Windows lab results](FIELD_QUALIFICATION.md). The registered USB pilot is in development. Field qualification is open. Use [audit IDs](SECURITY_AUDIT.md) to trace changes and [product scope](PRODUCT_DIRECTION.md) to resolve scope questions.
+Updated 2026-12-31. Start with the [Windows lab results](FIELD_QUALIFICATION.md). The registered USB pilot is in development. Field qualification is open. Use [audit IDs](SECURITY_AUDIT.md) to trace changes and [product scope](PRODUCT_DIRECTION.md) to resolve scope questions.
 
 For the next M5 and M7 changes, follow the [NVD review roadmap](NVD_REVIEW_ROADMAP.md). See the [product delivery plan](DELIVERY_PLAN.md) for feature coverage, milestones M0–M9, acceptance tests and recovery. The numbered engineering packages below remain the technical dependencies.
 
@@ -8,13 +8,15 @@ For the next M5 and M7 changes, follow the [NVD review roadmap](NVD_REVIEW_ROADM
 
 The 28 December trial used one physical USB on a single Windows PC. On 29 December two Windows VMs exercised the [signed local shortcut](SETUP.md#install-the-local-start-scan-shortcut), wrong-workstation rejection, expiry, two successful scans and recovery from a damaged return. The same media was reused across three visits.
 
-**Next priority is safe removal.** Keep the final field message visible, distinguish scan success from removal confirmation, and record which step failed. Reproduce the [unconfirmed ejection](FIELD_QUALIFICATION.md) on approved hardware with normal and busy drives. Verify standard employee permissions and test certificate renewal before relying on repeated visits.
+**31 December update.** Start Scan now keeps the result on screen and reports completed checks, saved evidence and Windows ejection separately. Two Windows VMs exercised checkout, scanning and closure with normal and busy media. A separate test on a physical drive confirmed that an open file blocked removal and that retry succeeded after the file closed. All eight original application files retained their hashes.
+
+**Next priority for field acceptance.** Repeat the full [operator drill](FieldOpsGuide.md) on two physical PCs with the site-signed Agent, a standard employee account and current endpoint controls. Capture busy and successful removal at all three handoffs, check the signed archive and test certificate renewal. A successful eject does not lock a drive on reconnection.
 
 **Implementation update.** Checkout now generates a visit-specific code. The field collector checks the signed visit, assigned workstation and expiry and produces a VAX2 result with a signed receipt. Field-only employees see simplified USB actions. The scanner gate captures bounded findings and persists volume holds for administrator review and rescan. See [operator setup](SETUP.md#using-a-signed-field-visit).
 
 **Remaining qualification and integration.** Test the Windows certificate path and live scanner output across languages. Qualify endpoint file quarantine, offline time enforcement and physical locking separately. Exercise interrupted publication, stale visits, lost codes and safe removal on actual hardware. The pilot currently permits one result per visit and uses the workstation clock.
 
-The signed checkout introduced in `b11ad3e` is a separate dashboard action. **Update USB** handles screening, package checks and return processing. **Check out USB** reserves a visit and publishes the signed authorization for the configured workstation. Dock requests removal after code acknowledgement and final closure. Agent requests it after saving signed evidence. Simulated tests cover retries, replacement, shared disks and unconfirmed removal. Verify permissions and driver behavior on Windows before field use.
+The signed checkout introduced in `b11ad3e` is a separate dashboard action. **Update USB** handles screening, package checks and return processing. **Check out USB** reserves a visit and publishes the signed authorization for the configured workstation. Dock requests removal after code acknowledgement and final closure. Agent requests it after saving and verifying the evidence. Only a busy refusal offers retry. The retry repeats the device checks and requests removal without repeating the signed operation.
 
 | Order | Deliverable | Acceptance evidence |
 |---|---|---|
@@ -47,7 +49,7 @@ The VAX1 import path now bounds traversal, file and plaintext size, time, schema
 
 Evidence schema 2 retains installed software, services, scheduled tasks and explicit module outcomes. Checks execute against isolated snapshots under one monotonic overall deadline, so failed or timed-out work cannot mutate the returned evidence. `netstat.exe` and `schtasks.exe` are resolved from the Windows system directory, have bounded output and are killed on cancellation. Result publication uses a same-directory temporary file, flush and atomic rename; identity collisions fail instead of overwriting evidence. Runtime proof on supported Windows versions, non-cancellable WMI process isolation and media-removal tests remain open.
 
-The [Windows verification](FIELD_QUALIFICATION.md) covered local builds, the packaged CLI, the installed Start Scan shortcut and two verified returns. Run CI, packet capture, key recovery, sequence rollback and database protection tests before approval. Git now ignores the local `.env`. Review historical values privately and rotate any live credentials. [ADR-001](ADR-001-TRUST-AND-MIGRATION.md) covers key custody and VAX1 migration. Managed visits use signed receipts with VAX2. The standalone legacy VAX1 writer still uses a readable media token. See [VAX2 certificate enrollment](SETUP.md#vax2-recipient-certificate-enrollment).
+The [Windows verification](FIELD_QUALIFICATION.md) covered local builds, the packaged CLI, the installed Start Scan shortcut, standard-user scans, removal retries and verified returns. Run CI, packet capture, key recovery, sequence rollback and database protection tests before approval. Git now ignores the local `.env`. Review historical values privately and rotate any live credentials. [ADR-001](ADR-001-TRUST-AND-MIGRATION.md) covers key custody and VAX1 migration. Managed visits use signed receipts with VAX2. The standalone legacy VAX1 writer still uses a readable media token. See [VAX2 certificate enrollment](SETUP.md#vax2-recipient-certificate-enrollment).
 
 ## Rules for the implementing model
 

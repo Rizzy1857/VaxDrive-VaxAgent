@@ -2,9 +2,9 @@
 
 Portable evidence collection and offline assessment for Windows OT assets.
 
-**Engineering status, 29 December 2026.** Two Windows VMs completed two signed scans and reconciled one expired visit on the same virtual USB. Dock rejected a damaged return and verified both intact archives. A separate trial used a physical USB on one PC. See the [lab results and remaining checks](docs/FIELD_QUALIFICATION.md) and [deployment guide](docs/SETUP.md#install-the-local-start-scan-shortcut).
+**Engineering status, 31 December 2026.** Dock and Agent now request Windows removal after checkout, a verified signed scan and final visit closure. Two Windows VMs exercised the workflow, including a standard field user. A separate test passed a physical USB through to Windows, opened a file to block ejection and verified removal after closing it. See the [qualification results](docs/FIELD_QUALIFICATION.md) and [deployment guide](docs/SETUP.md#install-the-local-start-scan-shortcut).
 
-**Wait for Windows to confirm removal.** A scan can succeed while the USB stays mounted. The visit timer controls the Agent. Windows can still read the drive after expiry. Physical locking, automatic ejection and site deployment still need qualification.
+**Wait for Windows to confirm removal.** Start Scan keeps the result visible. If ejection is unconfirmed, keep the USB connected. Close open files and retry removal when offered. Do not repeat the scan. The visit timer controls Agent use. Windows can still read the drive after expiry. Physical locking and deployment on approved PCs remain open.
 
 ## Product purpose
 

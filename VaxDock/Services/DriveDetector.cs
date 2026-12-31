@@ -12,6 +12,7 @@ public sealed class DriveDetector : IDisposable
 
     public event Action? OnIngestCompleted;
     internal event Action<string>? UsbStatusChanged;
+    internal event Action? PilotMediaDetected;
 
     internal DriveDetector(IngestPipeline pipeline, UsbMalwareGate usbGate, bool usbPilotEnabled)
     {
@@ -34,18 +35,24 @@ public sealed class DriveDetector : IDisposable
         _ = Task.Run(() => PollDrivesAsync(cancellationToken), cancellationToken);
     }
 
+    // The same device can return between polls with the same volume and letter.
+    // Only a confirmed pilot ejection ends the previously observed connection.
+    internal void RemovalConfirmed()
+    {
+        if (_usbPilotEnabled) Interlocked.Exchange(ref _lastMedia, null);
+    }
+
     internal async Task PollOnceAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         DockMedia? media = _discover();
-        if (media == _lastMedia)
+        if (media == Interlocked.Exchange(ref _lastMedia, media))
             return;
 
-        _lastMedia = media;
         if (media is null)
             UsbStatusChanged?.Invoke("No VAXDRIVE USB connected.");
         else if (_usbPilotEnabled)
-            UsbStatusChanged?.Invoke("VAXDRIVE USB detected. Open Update USB to run pilot checks.");
+            PilotMediaDetected?.Invoke();
         else
             await _import(media, cancellationToken);
     }

@@ -67,5 +67,6 @@ public class AgentCli
         Console.WriteLine("  --start-scan   Start an authorized visit on the connected VAXDRIVE USB");
         Console.WriteLine("  --version      Show the agent version");
         Console.WriteLine("  --help         Show this help text");
+        Console.WriteLine("Exit codes: 0 success, 1 scan failed, 2 invalid arguments, 3 scan saved but USB ejection unconfirmed.");
     }
 }
